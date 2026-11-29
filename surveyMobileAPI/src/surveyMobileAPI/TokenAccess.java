@@ -47,10 +47,12 @@ import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.RequestIdentity;
 import org.smap.sdal.Utilities.SDDataSource;
+import org.smap.sdal.Utilities.ServerSettings;
 import org.smap.sdal.managers.AssignmentsManager;
 import org.smap.sdal.managers.LookupManager;
 import org.smap.sdal.managers.SharedResourceManager;
 import org.smap.sdal.managers.TaskManager;
+import org.smap.sdal.managers.UserManager;
 import org.smap.sdal.model.TaskListGeoJson;
 import org.smap.sdal.model.TaskProperties;
 
@@ -416,6 +418,46 @@ public class TokenAccess extends Application {
 		return response;
 	}
 	
+	/*
+	 * Change the current organisation of the user identified by the token
+	 * Same as /api/v1/users/organisation/{org} for users who log in with a password
+	 */
+	@GET
+	@Path("/api/v1/users/organisation/{org}")
+	@Produces("application/json")
+	public Response setUserOrganisation(@Context HttpServletRequest request,
+			@PathParam("org") String orgName) throws ApplicationException {
+
+		String connectionString = "surveyMobileAPI-token - set organisation";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		Response response = null;
+
+		try {
+			String user = RequestIdentity.requireIdent(sd, request, null, RequestIdentity.SCOPE_APP);
+			a.isAuthorised(sd, request, user);	// Authorisation - Access; membership of the new organisation is checked by the switch
+
+			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, user));
+			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
+
+			ServerSettings.setBasePath(request);
+			UserManager um = new UserManager(localisation);
+			int newOrgId = GeneralUtilityMethods.getOrganisationIdfromName(sd, orgName);
+			um.switchUsersOrganisation(sd, newOrgId, user, true);
+			GeneralUtilityMethods.clearUserContext(request);
+			response = Response.ok("{}").build();
+
+		} catch (ApplicationException e) {
+			throw e;
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+			response = Response.serverError().entity("{\"msg\": \"organisation not changed\"}").build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+
+		return response;
+	}
+
 	/*
 	 * Update
 	 * No Key provided login required
