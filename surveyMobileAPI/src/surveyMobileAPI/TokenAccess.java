@@ -430,12 +430,20 @@ public class TokenAccess extends Application {
 
 		String connectionString = "surveyMobileAPI-token - set organisation";
 		Connection sd = SDDataSource.getConnection(connectionString);
-		Response response = null;
 
+		// Authentication and authorisation outside the try block, so a bad token is a 401 not a 500.
+		// Membership of the new organisation is checked by the switch
+		String user = null;
 		try {
-			String user = RequestIdentity.requireIdent(sd, request, null, RequestIdentity.SCOPE_APP);
-			a.isAuthorised(sd, request, user);	// Authorisation - Access; membership of the new organisation is checked by the switch
+			user = RequestIdentity.requireIdent(sd, request, null, RequestIdentity.SCOPE_APP);
+		} catch (RuntimeException e) {
+			SDDataSource.closeConnection(connectionString, sd);
+			throw e;
+		}
+		a.isAuthorised(sd, request, user);		// closes the connection itself when it refuses
 
+		Response response = null;
+		try {
 			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, user));
 			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 
