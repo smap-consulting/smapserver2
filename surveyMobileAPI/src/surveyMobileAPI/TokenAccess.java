@@ -272,7 +272,7 @@ public class TokenAccess extends Application {
 		try {
 			sd = SDDataSource.getConnection(connectionString);
 			String user = RequestIdentity.requireIdent(sd, request, null, RequestIdentity.SCOPE_APP);
-			a.isAuthorised(sd, user);	//Authorisation - Access 
+			a.isAuthorisedNoClose(sd, user);	// Authorisation - Access; the finally block closes the connection
 			response = Response.ok("{}").build();
 		} finally {
 			SDDataSource.closeConnection(connectionString, sd);
@@ -365,8 +365,14 @@ public class TokenAccess extends Application {
 		
 		// Authorisation - Access - Allow enumerators access
 		Connection sd = SDDataSource.getConnection(connectionString);
-		String user = RequestIdentity.requireIdent(sd, request, null, RequestIdentity.SCOPE_APP);
-		a.isAuthorised(sd, request, user);
+		String user = null;
+		try {
+			user = RequestIdentity.requireIdent(sd, request, null, RequestIdentity.SCOPE_APP);
+		} catch (RuntimeException e) {
+			SDDataSource.closeConnection(connectionString, sd);
+			throw e;
+		}
+		a.isAuthorised(sd, request, user);		// these close the connection themselves when they refuse
 		a.isValidTask(sd, user, taskId);
 		// End authorisation
 
