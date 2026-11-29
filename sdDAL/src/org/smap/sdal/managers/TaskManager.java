@@ -1471,12 +1471,14 @@ public class TaskManager {
 				sql.append(",").append(frag.sql.toString()).append(" as _assign_key");;
 			}
 			
+			ArrayList<String> addressNames = new ArrayList<>();	// the address columns actually selected, in order
 			if(address != null) {
 				for(TaskAddressSettings a : address) {
 					if(a.selected && !a.isMedia) {
 						if(GeneralUtilityMethods.hasColumn(cResults, topForm.tableName, a.name)) {
 							sql.append(",");
 							sql.append(a.name);
+							addressNames.add(a.name);
 							addressCount++;
 						}					
 					}
@@ -1515,15 +1517,15 @@ public class TaskManager {
 			if(rsData.next()) {
 				tid.prikey = rsData.getInt(colIdx++);
 				tid.instanceName = rsData.getString(colIdx++);
-				if(as.assign_data != null && as.assign_data.trim().length() > 0) {
-					tid.ident = rsData.getString("_assign_key");
-				}
 				if(geomColumn != null) {
 					tid.location = rsData.getString(colIdx++);
 				}
+				if(as.assign_data != null && as.assign_data.trim().length() > 0) {
+					tid.ident = rsData.getString(colIdx++);		// _assign_key follows the geometry
+				}
 				if(addressCount > 0) {
 					for(int i = 0; i < addressCount; i++) {
-						guidance.add(new KeyValueTask(address.get(i).name, rsData.getString(colIdx++)));
+						guidance.add(new KeyValueTask(addressNames.get(i), rsData.getString(colIdx++)));
 					}
 					tid.address = gson.toJson(guidance);
 				}
