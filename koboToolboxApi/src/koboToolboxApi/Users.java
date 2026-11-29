@@ -21,6 +21,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.logging.Level;
@@ -45,7 +46,13 @@ import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.Utilities.ServerSettings;
 import org.smap.sdal.managers.LogManager;
 import org.smap.sdal.managers.UserLocationManager;
+import org.smap.sdal.managers.BackgroundReportsManager;
 import org.smap.sdal.managers.UserManager;
+import org.smap.sdal.managers.UserTrailManager;
+import org.smap.sdal.model.Trail;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 
 /*
  * Provides access to user information
@@ -54,6 +61,7 @@ import org.smap.sdal.managers.UserManager;
 public class Users extends Application {
 	
 	Authorise a = null;
+	Authorise aTrail = null;
 	private static Logger log =
 			Logger.getLogger(UserLocationManager.class.getName());
 
@@ -65,6 +73,12 @@ public class Users extends Application {
 		authorisations.add(Authorise.ADMIN);
 		authorisations.add(Authorise.VIEW_DATA);
 		a = new Authorise(authorisations, null);
+
+		// Trails are personal location history: same roles as the console trail page, not view data
+		ArrayList<String> trailAuthorisations = new ArrayList<String> ();
+		trailAuthorisations.add(Authorise.ANALYST);
+		trailAuthorisations.add(Authorise.ADMIN);
+		aTrail = new Authorise(trailAuthorisations, null);
 	}
 
 	/*
@@ -162,6 +176,72 @@ public class Users extends Application {
 		return response;
 	}
 	
+	private static final long MAX_TRAIL_MILLIS = 366L * 24L * 3600L * 1000L;	// longest period one request may cover
+
+	/*
+	 * Returns the location trail recorded by FieldTask for a user, as points in Web Mercator (EPSG:3857)
+	 * Same data as the console's /surveyKPI/usertrail/trail, for API clients using basic authentication
+	 *  startDate, endDate: epoch milliseconds, required, at most a year apart
+	 * Authorisation: analyst or admin, and the user must belong to the caller's organisation
+	 */
+	@GET
+	@Path("/{ident}/trail")
+	@Produces("application/json")
+	public Response getUserTrail(@Context HttpServletRequest request,
+			@PathParam("ident") String userIdent,
+			@QueryParam("startDate") long startDate,
+			@QueryParam("endDate") long endDate,
+			@QueryParam("tz") String tz) {
+
+		String connectionString = "API - getUserTrail";
+
+		// Authorisation - Access.  Done before the try block as a failure closes the connection
+		Connection sd = SDDataSource.getConnection(connectionString);
+		aTrail.isAuthorised(sd, request, request.getRemoteUser());
+		int uId = 0;
+		try {
+			uId = GeneralUtilityMethods.getUserId(sd, userIdent);
+		} catch (SQLException e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+		}
+		aTrail.isValidUser(sd, request.getRemoteUser(), uId);	// unknown users fail here too, so idents cannot be probed
+		// End Authorisation
+
+		Response response = null;
+		try {
+			if(startDate <= 0 || endDate <= startDate || endDate - startDate > MAX_TRAIL_MILLIS) {
+				return Response.status(Response.Status.BAD_REQUEST)
+						.entity("{\"msg\": \"startDate and endDate are required, in epoch milliseconds, at most a year apart\"}")
+						.build();
+			}
+			tz = (tz == null || !GeneralUtilityMethods.isValidTimezone(sd, tz)) ? "UTC" : tz;
+
+			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
+			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
+
+			HashMap<String, String> params = new HashMap<>();
+			params.put(BackgroundReportsManager.PARAM_START_DATE, String.valueOf(startDate));
+			params.put(BackgroundReportsManager.PARAM_END_DATE, String.valueOf(endDate));
+			params.put(BackgroundReportsManager.PARAM_USER_ID, String.valueOf(uId));
+			params.put(BackgroundReportsManager.PARAM_MPS, "200");
+
+			UserTrailManager utm = new UserTrailManager(localisation, tz);
+			Trail trail = new Trail();
+			trail.features = utm.generateGeoJson(sd, 0, params, false);
+
+			Gson gson = new GsonBuilder().disableHtmlEscaping().setDateFormat("yyyy-MM-dd HH:mm:ss").create();
+			response = Response.ok(gson.toJson(trail)).build();
+
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+			response = Response.serverError().entity("{\"msg\": \"trail not available\"}").build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+
+		return response;
+	}
+
 	/*
 	 * Changes a user current organisation
 	 */
