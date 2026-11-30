@@ -1,0 +1,97 @@
+{
+  "name": "cm-alert-escalation",
+  "group": "case-management",
+  "description": "Case alerts and criticality (docs cm-complete.rst: Alerts, Criticality; cm-assign.rst: Automatic Assignment by a case alert). An open case that is not closed within the alert's period gets the alert, shown in the console's alert column, and a notification with the Case Management Alert trigger escalates it; a closed case gets no alert and is not escalated. A criticality question is kept in the case settings and the console's open cases carry the criticality answers its chart counts. The notification assigns only, it sends no email. Keeps the survey, the alert, the notification and the records each run adds.",
+  "kind": "cm",
+  "harness": "cm-alert-escalation.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmae",
+  "escalateTo": "tom",
+  "survey": {
+    "name": "CM alert escalation test",
+    "questions": [
+      {
+        "type": "text",
+        "name": "ae_note",
+        "label": "Note"
+      },
+      {
+        "type": "select_one ae_status",
+        "name": "ae_status",
+        "label": "Status"
+      },
+      {
+        "type": "select_one ae_level",
+        "name": "ae_level",
+        "label": "Criticality"
+      }
+    ],
+    "choices": {
+      "ae_status": [
+        "open",
+        "closed"
+      ],
+      "ae_level": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "caseSettings": {
+      "statusQuestion": "ae_status",
+      "finalStatus": "closed",
+      "criticalityQuestion": "ae_level"
+    }
+  },
+  "alert": {
+    "name": "CM alert escalation - open 1 minute",
+    "period": "1 minute"
+  },
+  "notification": {
+    "name": "CM alert escalation - escalate"
+  },
+  "records": [
+    {
+      "label": "high",
+      "answers": {
+        "ae_note": "open high",
+        "ae_status": "open",
+        "ae_level": "high"
+      },
+      "alert": true
+    },
+    {
+      "label": "low",
+      "answers": {
+        "ae_note": "open low",
+        "ae_status": "open",
+        "ae_level": "low"
+      },
+      "alert": true
+    },
+    {
+      "label": "closed",
+      "answers": {
+        "ae_note": "closed",
+        "ae_status": "closed",
+        "ae_level": "medium"
+      },
+      "alert": false
+    }
+  ],
+  "parts": [
+    {
+      "part": "setup"
+    },
+    {
+      "part": "records"
+    },
+    {
+      "part": "criticality"
+    },
+    {
+      "part": "alert",
+      "wait": 300
+    }
+  ]
+}

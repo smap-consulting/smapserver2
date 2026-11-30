@@ -1,0 +1,34 @@
+{
+  "name": "cm-device",
+  "group": "case-management",
+  "description": "Cases on a device (docs cm-device.rst; cm-assign.rst: Devices; cm-references.rst: FieldTask). The task list a device downloads holds each case assigned to the user once, opened by the survey it was assigned from, although the bundle has two data surveys (since the record_user list, 2393a9619; the docs' section 'A version of the case for each survey' describes the older behaviour); an update sent from the device keeps the case on the list; a case that is closed or unassigned leaves it at the next refresh; rejecting a case on the device takes the user off it; a reference is listed apart, read only, and swiping it off removes it on the server when the device next sends its changes. Read through /surveyKPI/myassignments as FieldTask does, for the logged in user. Keeps the two surveys and the records each run adds.",
+  "kind": "cm",
+  "harness": "cm-device.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmdv",
+  "survey": {
+    "name": "CM device test",
+    "questions": [
+      { "type": "text", "name": "dv_note", "label": "Note" },
+      { "type": "select_one dv_status", "name": "dv_status", "label": "Status" }
+    ],
+    "choices": { "dv_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "dv_status", "finalStatus": "closed" }
+  },
+  "stage2": {
+    "name": "CM device test stage 2",
+    "questions": [
+      { "type": "text", "name": "dv_note", "label": "Note" },
+      { "type": "select_one dv_status", "name": "dv_status", "label": "Status" },
+      { "type": "text", "name": "dv_visit", "label": "Visit" }
+    ],
+    "choices": { "dv_status": ["open", "closed"] }
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "listed" },
+    { "part": "leave" },
+    { "part": "reject" },
+    { "part": "reference" }
+  ]
+}

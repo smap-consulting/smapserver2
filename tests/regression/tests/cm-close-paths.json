@@ -1,0 +1,31 @@
+{
+  "name": "cm-close-paths",
+  "group": "case-management",
+  "description": "The ways a case closes and reopens (docs cm-complete.rst: Closing and Reopening). The case-states test covers updates through the API, submissions that ask the status question and imports; this one covers an update in the console, a bulk update in the console, and a submission from a later survey in the bundle that does not ask the status question but sets it by calculation. Each closing records the date and takes the owner off, each reopening gives the case back to who had it, and the history records both. Keeps the two surveys and the records each run adds.",
+  "kind": "cm",
+  "harness": "cm-close-paths.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmcp",
+  "survey": {
+    "name": "CM close paths test",
+    "questions": [
+      { "type": "text", "name": "cp_note", "label": "Note" },
+      { "type": "select_one cp_status", "name": "cp_status", "label": "Status" }
+    ],
+    "choices": { "cp_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "cp_status", "finalStatus": "closed" }
+  },
+  "stage2": {
+    "name": "CM close paths test resolve",
+    "questions": [
+      { "type": "text", "name": "cp_note", "label": "Resolution" },
+      { "type": "calculate", "name": "cp_status", "label": "Status", "calculation": "'closed'" }
+    ]
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "console" },
+    { "part": "bulk" },
+    { "part": "stage2" }
+  ]
+}

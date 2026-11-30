@@ -1,0 +1,26 @@
+{
+  "name": "cm-references-console",
+  "group": "case-management",
+  "description": "References made in the console (docs cm-references.rst: Creating a reference in the console, Working with references, Removing a reference). Reference gives me read-only access to a record somebody else has, without changing who has it; many people can reference it at once; the console knows which records I reference; each change is in the history; the record is in my device list as a read-only reference rather than a case, and on My Work in the references list, opened read only; De-reference removes only that access. Uses a second user, referenced and then removed. Keeps the survey and the record each run adds.",
+  "kind": "cm",
+  "harness": "cm-references-console.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmrc",
+  "owner": "tom",
+  "watcher": "sally1",
+  "survey": {
+    "name": "CM references test",
+    "questions": [
+      { "type": "text", "name": "rf_note", "label": "Note" },
+      { "type": "select_one rf_status", "name": "rf_status", "label": "Status" }
+    ],
+    "choices": { "rf_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "rf_status", "finalStatus": "closed" }
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "reference" },
+    { "part": "mywork", "page": "/app/myWork/index.html" },
+    { "part": "dereference", "page": "/app/tasks/managed_forms.html" }
+  ]
+}

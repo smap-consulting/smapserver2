@@ -1,0 +1,41 @@
+{
+  "name": "cm-escalation",
+  "group": "case-management",
+  "description": "Automatic assignment and escalation by notification (docs cm-assign.rst: Case Escalation, Automatic Assignment, Choosing the Form). A new record is assigned by a notification on its submission; an update escalates it to somebody else, in the form the notification names; in a bundle that allows one assignee an escalation to a role assigns one member of the role, and the bundle reports it does not allow multiple assignees, which is what the notification dialog warns about. The notifications assign only, they send no email. Keeps the surveys, the three notifications and the records each run adds.",
+  "kind": "cm",
+  "harness": "cm-escalation.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmes",
+  "first": "tom",
+  "second": "sally1",
+  "role": "Accounts",
+  "survey": {
+    "name": "CM escalation test",
+    "questions": [
+      { "type": "text", "name": "es_level", "label": "Level" },
+      { "type": "select_one es_status", "name": "es_status", "label": "Status" }
+    ],
+    "choices": { "es_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "es_status", "finalStatus": "closed" }
+  },
+  "stage2": {
+    "name": "CM escalation test stage 2",
+    "questions": [
+      { "type": "text", "name": "es_level", "label": "Level" },
+      { "type": "select_one es_status", "name": "es_status", "label": "Status" },
+      { "type": "text", "name": "es_action", "label": "Action" }
+    ],
+    "choices": { "es_status": ["open", "closed"] }
+  },
+  "notifications": [
+    { "name": "CM escalation - assign new", "filter": "${es_level} = 'new'", "assign": "{first}", "form": "survey" },
+    { "name": "CM escalation - escalate", "filter": "${es_level} = 'escalate'", "assign": "{second}", "form": "stage2" },
+    { "name": "CM escalation - role", "filter": "${es_level} = 'role'", "assign": "{role}", "form": "survey" }
+  ],
+  "parts": [
+    { "part": "setup" },
+    { "part": "new", "wait": 180 },
+    { "part": "escalate", "wait": 180 },
+    { "part": "role", "wait": 180 }
+  ]
+}

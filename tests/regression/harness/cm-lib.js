@@ -1,0 +1,196 @@
+// Shared helpers for the case management (cm-*) harnesses.  Not run on its own: the runner puts this file in
+// front of the test's harness, so the harness body can use everything declared here.  CONFIG is
+//   {"part": <one of the test's parts>, "project": <project id>, "run": <time in ms, the same for every part>,
+//    "user": <the logged in user>, "test": <the test file>, "state": <the state the earlier parts returned>}
+// A part returns {part, lines, pending, state}: lines are "PASS ..." or "FAIL ...", pending asks for the part to be
+// run again, and state is merged into the state passed to later parts.
+const CONFIG = CFG;
+const T = CONFIG.test;
+const S = CONFIG.state || {};
+const H = { 'X-Requested-With': 'XMLHttpRequest' };
+const lines = [];
+const result = { part: CONFIG.part, state: {} };
+const check = (name, ok, detail) => lines.push((ok ? 'PASS ' : 'FAIL ') + name + (detail === undefined || detail === '' ? '' : ' - ' + detail));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const getJson = url => fetch(url, { headers: H, cache: 'no-store' })
+	.then(r => { if (!r.ok) throw new Error(url.split('?')[0] + ' ' + r.status); return r.json(); });
+// A form post, each value that is not a string sent as JSON
+const post = (url, data) => fetch(url, { method: 'POST', headers: { ...H, 'Content-Type': 'application/x-www-form-urlencoded' },
+	body: new URLSearchParams(Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]))) });
+const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const inst = label => 'uuid:' + T.prefix + '-' + CONFIG.run + '-' + label;
+const sorted = a => (a || []).slice().sort().join(',');
+async function waitFor(fn, ms, every) {
+	const until = Date.now() + ms;
+	for (;;) {
+		let v; try { v = await fn(); } catch (e) { v = null; }
+		if (v || Date.now() > until) return v;
+		await sleep(every || 3000);
+	}
+}
+
+// An xlsx of the sheets given as {name: rows}, all an upload needs
+function xlsx(sheets) {
+	const enc = new TextEncoder(), crcTable = [];
+	for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+	const crc = d => { let c = 0xFFFFFFFF; for (const b of d) c = crcTable[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+	const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	const col = j => String.fromCharCode(65 + j);
+	const sheet = rows => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+		+ rows.map((r, i) => '<row r="' + (i + 1) + '">' + r.map((v, j) => '<c r="' + col(j) + (i + 1) + '" t="inlineStr"><is><t>' + esc(v) + '</t></is></c>').join('') + '</row>').join('')
+		+ '</sheetData></worksheet>';
+	const names = Object.keys(sheets), ns = 'http://schemas.openxmlformats.org/';
+	const files = {
+		'[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
+			+ names.map((n, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>',
+		'_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+		'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets>`
+			+ names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>',
+		'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}package/2006/relationships">`
+			+ names.map((n, i) => `<Relationship Id="rId${i + 1}" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') + '</Relationships>'
+	};
+	names.forEach((n, i) => { files['xl/worksheets/sheet' + (i + 1) + '.xml'] = sheet(sheets[n]); });
+	const parts = [], central = []; let offset = 0;
+	for (const [name, text] of Object.entries(files)) {
+		const nm = enc.encode(name), d = enc.encode(text), c = crc(d);
+		const h = new DataView(new ArrayBuffer(30));
+		h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, c, true);
+		h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, nm.length, true);
+		parts.push(new Uint8Array(h.buffer), nm, d);
+		const e = new DataView(new ArrayBuffer(46));
+		e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint32(16, c, true);
+		e.setUint32(20, d.length, true); e.setUint32(24, d.length, true); e.setUint16(28, nm.length, true); e.setUint32(42, offset, true);
+		central.push(new Uint8Array(e.buffer), nm);
+		offset += 30 + nm.length + d.length;
+	}
+	const size = central.reduce((a, p) => a + p.length, 0);
+	const end = new DataView(new ArrayBuffer(22));
+	end.setUint32(0, 0x06054b50, true); end.setUint16(8, Object.keys(files).length, true); end.setUint16(10, Object.keys(files).length, true);
+	end.setUint32(12, size, true); end.setUint32(16, offset, true);
+	return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+const surveyList = async () => getJson('/surveyKPI/surveys?projectId=' + CONFIG.project + '&blocked=true');
+const findSurvey = async name => (await surveyList()).find(s => s.displayName === name);
+// The survey from a definition {name, questions: [{type, name, label, ...}], choices: {list: [values]}, settings: {..}},
+// uploaded as an xlsx the first time.  With bundleOf (a survey id) it joins that survey's bundle.  Kept.
+async function ensureSurvey(def, bundleOf) {
+	let s = await findSurvey(def.name);
+	if (!s) {
+		const cols = ['type', 'name', 'label', 'relevant', 'calculation', 'appearance', 'parameters'];
+		const used = cols.filter(c => c === 'type' || c === 'name' || c === 'label' || def.questions.some(q => q[c]));
+		const sheets = { survey: [used, ...def.questions.map(q => used.map(c => q[c] || ''))] };
+		if (def.choices) {
+			sheets.choices = [['list_name', 'name', 'label']];
+			for (const [list, values] of Object.entries(def.choices)) values.forEach(v => sheets.choices.push([list, v, v]));
+		}
+		if (def.settings) sheets.settings = [Object.keys(def.settings), Object.values(def.settings)];
+		const fd = new FormData();
+		fd.append('templateName', def.name);
+		fd.append('projectId', String(CONFIG.project));
+		if (bundleOf) { fd.append('surveyId', String(bundleOf)); fd.append('action', 'add'); }
+		fd.append('file', xlsx(sheets), 'regression.xlsx');
+		const r = await fetch('/surveyKPI/upload/surveytemplate', { method: 'POST', headers: H, body: fd });
+		const text = await r.text();
+		s = await findSurvey(def.name);
+		check('survey ' + def.name + ' created', s, s ? '' : 'upload ' + r.status + ' ' + text.slice(0, 160));
+	}
+	return s ? { id: s.id, ident: s.ident, name: def.name, group: s.groupSurveyIdent || s.ident } : null;
+}
+
+// Submit a record the way a device does, so its instance and device ids can be chosen.  opened is the version a
+// device opened to update.  Returns true when it was applied within the wait.
+async function submit(ident, instanceID, answers, opts) {
+	opts = opts || {};
+	const key = (await getJson('/surveyKPI/login/key?form=user')).key;
+	const body = Object.entries(answers).map(([q, v]) => Array.isArray(v)
+		? v.map(row => `<${q}>` + Object.entries(row).map(([k, x]) => `<${k}>${xmlEsc(x)}</${k}>`).join('') + `</${q}>`).join('')
+		: `<${q}>${xmlEsc(v)}</${q}>`).join('');
+	const xml = `<?xml version="1.0" encoding="UTF-8"?><main id="${ident}"><meta><instanceID>${xmlEsc(instanceID)}</instanceID></meta>${body}</main>`;
+	const fd = new FormData();
+	fd.append('xml_submission_file', new Blob([xml], { type: 'text/xml' }), 'submission.xml');
+	let url = '/submission/key/' + encodeURIComponent(key);
+	if (opts.opened) url += '/' + encodeURIComponent(opts.opened);
+	const r = await fetch(url + '?deviceID=' + encodeURIComponent(opts.deviceID || T.prefix + '-test'), { method: 'POST', body: fd });
+	if (r.status !== 201) return false;
+	if (opts.noWait) return true;
+	return !!(await waitFor(() => record(opts.readIdent || ident, instanceID), 30000, 2000));
+}
+
+const rowsOf = r => Array.isArray(r) ? r : (r && (r.data || r.records)) || [];
+const pick = (o, n) => { if (!o) return undefined; const k = Object.keys(o).find(x => x.toLowerCase() === n.toLowerCase()); return k === undefined ? undefined : o[k]; };
+// One version of a record, as the console API reads it
+async function record(ident, instanceId) {
+	return rowsOf(await getJson('/surveyKPI/api/data/' + ident + '?meta=yes&instanceid=' + encodeURIComponent(instanceId)))[0] || null;
+}
+// Every record, as the console reads them; completed false leaves out closed cases nobody has
+async function records(ident, completed) {
+	return rowsOf(await getJson('/surveyKPI/api/data/' + ident + '?mgmt=true&meta=yes&completed=' + (completed === false ? 'no' : 'yes')));
+}
+// The latest version of a record, found by its thread (the first version's instance id)
+async function latest(ident, thread) {
+	const found = (await records(ident)).find(x => pick(x, '_thread') === thread);
+	return found ? (pick(found, 'instanceid') || pick(found, 'uuid')) : null;
+}
+// The console names the case columns by their display names
+const closedAt = rec => pick(rec, '_case_closed') || pick(rec, 'Case Closed') || '';
+const reopenedAt = rec => pick(rec, '_case_reopened') || pick(rec, 'Case reopened') || '';
+const ownersOf = rec => (pick(rec, '_assigned') || '').split(',').map(s => s.trim()).filter(s => s);
+async function owners(ident, instanceId) { const r = await record(ident, instanceId); return r ? ownersOf(r) : null; }
+const history = (sId, instanceId) => getJson('/surveyKPI/api/data/changes/' + sId + '/' + encodeURIComponent(instanceId) + '?tz=UTC');
+const events = async (sId, instanceId, type) => (await history(sId, instanceId)).filter(e => !type || e.event === type);
+
+// Case settings of a bundle, merged with what is there
+async function setCase(sId, settings) {
+	const cms = await getJson('/surveyKPI/cases/settings/' + sId);
+	const r = await post('/surveyKPI/cases/settings/' + encodeURIComponent(cms.group_survey_ident), { settings: { ...(cms.settings || {}), ...settings } });
+	return r.ok ? '' : r.status + ' ' + (await r.text()).slice(0, 160);
+}
+// A case alert on a bundle, once
+async function ensureAlert(sId, group, alert) {
+	let cms = await getJson('/surveyKPI/cases/settings/' + sId);
+	let a = (cms.alerts || []).find(x => x.name === alert.name);
+	if (!a) {
+		const r = await post('/surveyKPI/cases/settings/alert', { alert: { id: -1, group_survey_ident: group, name: alert.name, period: alert.period, filter: alert.filter || '' } });
+		check('alert ' + alert.name + ' created', r.ok, r.ok ? '' : r.status);
+		cms = await getJson('/surveyKPI/cases/settings/' + sId);
+		a = (cms.alerts || []).find(x => x.name === alert.name);
+	}
+	return a || null;
+}
+// A notification by name, created the first time with the fields given.  Kept.
+const notificationList = () => getJson('/surveyKPI/notifications/' + CONFIG.project + '?tz=UTC');
+async function ensureNotification(n) {
+	let x = (await notificationList()).find(y => y.name === n.name);
+	if (!x) {
+		const r = await post('/surveyKPI/notifications/add?tz=UTC', { notification: n });
+		check('notification ' + n.name + ' created', r.ok, r.ok ? '' : r.status + ' ' + (await r.text()).slice(0, 160));
+		x = (await notificationList()).find(y => y.name === n.name);
+	}
+	return x || null;
+}
+const roleId = async name => { const r = (await getJson('/surveyKPI/role/roles')).find(x => x.name === name); return r ? r.id : null; };
+// The logged in user's task list as a device downloads it
+async function deviceTasks() {
+	const key = (await getJson('/surveyKPI/login/key?form=user')).key;
+	const d = await getJson('/surveyKPI/myassignments/key/' + encodeURIComponent(key));
+	return d.data || [];
+}
+// The console's update of one record (or several with bulk), as its edit and bulk edit do
+async function consoleUpdate(sId, groupIdent, instanceid, updates, bulk) {
+	const rec = bulk ? null : await record(groupIdent, instanceid);
+	const data = {
+		updates: updates.map(u => ({ name: u.name, value: u.value, currentValue: rec ? (pick(rec, u.name) || '') : '', displayName: u.name })),
+		instanceid: bulk ? '' : instanceid, prikey: '0', tz: 'UTC'
+	};
+	if (bulk) data.bulkInstances = bulk;
+	const r = await post('/surveyKPI/managed/update_gs/' + sId + '/' + groupIdent, data);
+	const text = await r.text();
+	let v = null; try { v = JSON.parse(text); } catch (e) { v = null; }
+	return { ok: r.ok, status: r.status, text: text.slice(0, 160), instanceid: v && v.instanceid };
+}
+const finish = () => {
+	result.lines = lines;
+	result.pass = lines.length > 0 && lines.every(l => l.indexOf('PASS') === 0) && !result.pending;
+	return JSON.stringify(result);
+};

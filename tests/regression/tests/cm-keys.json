@@ -1,0 +1,56 @@
+{
+  "name": "cm-keys",
+  "group": "case-management",
+  "description": "Survey keys and key policies (docs keys.rst). With policy none a second record with the same key is added; with merge a record from a survey that lacks a question of the bundle keeps that answer, takes the new ones and applies an emptied one; with discard the second record is dropped; with replace it takes the first one's place. A direct update of a record is applied whatever the policy. Keys are generated from answers with static text and seq(), which counts per answer, or serial(), which numbers every record from its start; a key and policy in the xlsx settings sheet are used; and a key given in a question called _hrk is kept as given. Each run uses keys of its own, so the records each run adds are kept.",
+  "kind": "cm",
+  "harness": "cm-keys.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmky",
+  "survey": {
+    "name": "CM keys test",
+    "questions": [
+      { "type": "text", "name": "k_id", "label": "Id" },
+      { "type": "text", "name": "k_name", "label": "Name" },
+      { "type": "integer", "name": "k_age", "label": "Age" },
+      { "type": "text", "name": "k_addr", "label": "Address" }
+    ]
+  },
+  "full": {
+    "name": "CM keys test full",
+    "questions": [
+      { "type": "text", "name": "k_id", "label": "Id" },
+      { "type": "text", "name": "k_name", "label": "Name" },
+      { "type": "text", "name": "k_sex", "label": "Sex" },
+      { "type": "integer", "name": "k_age", "label": "Age" },
+      { "type": "text", "name": "k_addr", "label": "Address" }
+    ]
+  },
+  "key": "${k_id}",
+  "seqSurvey": {
+    "name": "CM keys seq test",
+    "questions": [ { "type": "text", "name": "g_product", "label": "Product" } ],
+    "settings": { "key": "P-${g_product}-seq(g_product)", "key_policy": "none" }
+  },
+  "serialSurvey": {
+    "name": "CM keys serial test",
+    "questions": [ { "type": "text", "name": "g_name", "label": "Name" } ],
+    "settings": { "key": "${g_name} serial(50)", "key_policy": "merge" }
+  },
+  "hrkSurvey": {
+    "name": "CM keys hrk test",
+    "questions": [
+      { "type": "text", "name": "h_id", "label": "Id" },
+      { "type": "text", "name": "h_note", "label": "Note" },
+      { "type": "calculate", "name": "_hrk", "label": "Key", "calculation": "concat('H-', ${h_id})" }
+    ],
+    "settings": { "key": "${h_id}", "key_policy": "merge" }
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "none" },
+    { "part": "merge" },
+    { "part": "discard" },
+    { "part": "replace" },
+    { "part": "generated" }
+  ]
+}

@@ -1,12 +1,13 @@
 ---
 name: regression-test
-description: Run the Smap regression tests against the server the smap MCP connection points at, using the MCP tools to check or create each test survey and Chrome to run it in the webform. Invoke with an optional test name e.g. "regression-test regex-constraints", or no argument for all tests.
+description: Run the Smap regression tests against the server the smap MCP connection points at, using the MCP tools to check or create each test survey and Chrome to run it in the webform. Invoke with an optional test name e.g. "regression-test regex-constraints", a group e.g. "regression-test case-management", or no argument for all tests.
 argument-hint: [test name]
 ---
 
 # Smap Regression Tests
 
-Arguments: **$ARGUMENTS** (a test name to run only that test, empty for all)
+Arguments: **$ARGUMENTS** (a test name to run only that test, a group such as `case-management` to run the tests
+whose `group` it is, empty for all)
 
 Tests live in `~/.claude/skills/regression-test/tests/*.json`, one test per file.  The browser
 scripts that run them are in `~/.claude/skills/regression-test/harness/`, one per test `kind`.
@@ -33,7 +34,7 @@ counts and failures when the output would be long, as the tool truncates it.
 
 ## For each test
 
-1. Read the test file.  Skip it if an argument was given and does not match `name`.
+1. Read the test file.  Skip it if an argument was given and matches neither its `name` nor its `group`.
 2. **Survey.** Only for a test that has a `survey`.  Find `survey.name` in `mcp__smap__survey_list`.
    - Missing: create it with `survey_create` in the project named `survey.project` (from
      `project_list`), then add each of `survey.questions` in order with `survey_add_question`.
@@ -217,17 +218,30 @@ counts and failures when the output would be long, as the tool truncates it.
      off): `data_query` with filter ${cs_note} = 'imported' finds the newest record closed, and its `data_audit` has a
      case_closed event containing `import.expectEvent`.  After the reopen step, check `alert.check`: an alert event later than
      the Reopened event, at least the alert's period after it.  ({user} = the whoami user.)
+   - `cm`: the case management tests (`group` "case-management"), which cover the docs' case-management.rst and the
+     pages it links.  Everything runs in the browser, so no MCP survey step is needed: each test makes its own surveys
+     from an xlsx the first time.  The test's `harness` is run with `harness/cm-lib.js` put in front of it, the pair
+     wrapped as `window.__rt = (async (CFG) => { <cm-lib.js> <harness> })(<config>)`; store both bodies and the test
+     file in localStorage once (see Running a harness).  Open `{server}{page}`, and run each of the test's `parts` in
+     order, opening the part's own `page` first when it has one, with `CONFIG` = `{"part","project":<id of "A project">,
+     "run":<the time in ms, the same for every part of the run>,"user":<the whoami user>,"test":<the test file>,
+     "state":<the state merged from the earlier parts' results>}`.  A part returns `{lines, pending, state}`: lines
+     are PASS/FAIL, `state` is merged into what later parts get, and while `pending` is true run the part again
+     every 10 seconds, for up to the part's `wait` seconds (default 60).  A part with `"write": true` saves the server
+     settings: before the run ask the user and wait for a clear yes, every run, and pass `"write": true` in its
+     config.  Re-running a part with the same `run` resubmits records that already exist, so start a fresh `run` to
+     repeat one.  Names the tests use: users `tom` and `sally1`, role `Accounts` (it must have a member).
 4. Do not submit forms.  Tests leave no data, apart from the settings-secrets write checks, which
    put the setting they use back as it was, the records and tasks the xss test keeps in its own
    survey, the records and trail the dashboard-map test keeps, the records and grid the
    dashboard-region test keeps, the records the sqli-filter and sqli-autoupdate tests keep, and the
    records and duplicate upload the submission-totals test keeps, and the records the update-conflicts
-   test adds to its own surveys, one per scenario each run, and the two records the case-alerts test adds each run, and the notifications the conflict-notifications test keeps on the update-conflicts surveys and the six records it adds to them each run, and the notification the operational-issues test keeps on the case-alerts survey and the record it adds there each run, and the survey and two notifications the multiple-assignees test keeps and the three records it adds each run, and the survey, record, notification and task group the server-expressions test keeps, and the survey the form-expressions test keeps, and the survey the xform-upload test keeps, and the survey, notification and record the case-states test keeps (plus a new record each run).
+   test adds to its own surveys, one per scenario each run, and the two records the case-alerts test adds each run, and the notifications the conflict-notifications test keeps on the update-conflicts surveys and the six records it adds to them each run, and the notification the operational-issues test keeps on the case-alerts survey and the record it adds there each run, and the survey and two notifications the multiple-assignees test keeps and the three records it adds each run, and the survey, record, notification and task group the server-expressions test keeps, and the survey the form-expressions test keeps, and the survey the xform-upload test keeps, and the survey, notification and record the case-states test keeps (plus a new record each run), and for each `cm` test the surveys, notifications, alert and records its description says it keeps; cm-conversations also keeps its number 61491570006 (from the range reserved for fiction) linked to its survey, and clears the webhook secret it set.
 
 ## Report
 
 One table per test: for webform-constraint question, value, expected, actual; for settings-secrets
-check and detail; for xss page, check and detail; for sqli probe and detail; for mcp-totals check and detail; for update-conflict scenario, check and detail; for case-alert part, check and detail; for conflict-notification part or scenario, check and detail; for issues part, check and detail; for multiple-assignee part, check and detail; for server-expression part, check and detail; for form-expression change, check and detail; for xform-upload part, check and detail; for case-state step, check and detail; each with ✅/❌.  Then a summary line per test,
+check and detail; for xss page, check and detail; for sqli probe and detail; for mcp-totals check and detail; for update-conflict scenario, check and detail; for case-alert part, check and detail; for conflict-notification part or scenario, check and detail; for issues part, check and detail; for multiple-assignee part, check and detail; for server-expression part, check and detail; for form-expression change, check and detail; for xform-upload part, check and detail; for case-state step, check and detail; for cm part, check and detail; each with ✅/❌.  Then a summary line per test,
 PASS or FAIL with the number of failures.  For a failure include the `constraints` the harness
 returned, as the constraint as the page received it is usually the clue.  Close the Chrome tab.
 

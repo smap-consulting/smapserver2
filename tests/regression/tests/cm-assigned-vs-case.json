@@ -1,0 +1,30 @@
+{
+  "name": "cm-assigned-vs-case",
+  "group": "case-management",
+  "description": "Cases vs assigned records (docs cm-cases-assigned.rst, cm-complete.rst). A record in a survey with no status question can be assigned, shows on the user's task list as a case, can be updated many times while it stays assigned, and leaves the list when unassigned; it is never closed, whatever its answers. A true case has a status question: a closed case that nobody has is hidden in the console unless Include Completed Cases is chosen, while a closed case somebody has been given is still shown. Keeps both surveys and the records each run adds.",
+  "kind": "cm",
+  "harness": "cm-assigned-vs-case.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmav",
+  "assigned": {
+    "name": "CM assigned record test",
+    "questions": [
+      { "type": "text", "name": "av_note", "label": "Note" },
+      { "type": "text", "name": "av_status", "label": "Status" }
+    ]
+  },
+  "case": {
+    "name": "CM case test",
+    "questions": [
+      { "type": "text", "name": "cv_note", "label": "Note" },
+      { "type": "select_one cv_status", "name": "cv_status", "label": "Status" }
+    ],
+    "choices": { "cv_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "cv_status", "finalStatus": "closed" }
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "assigned" },
+    { "part": "case" }
+  ]
+}

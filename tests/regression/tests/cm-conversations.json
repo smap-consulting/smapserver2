@@ -1,0 +1,34 @@
+{
+  "name": "cm-conversations",
+  "group": "case-management",
+  "description": "Message conversations (docs cm-sms.rst). Inbound SMS is posted to /sms/vonage/inbound signed as Vonage signs it, to a number linked to the test survey, from two numbers, all from the range reserved for fiction (0491 570 xxx). The first message from a number makes a case, later ones are added to it, another number gets its own case, #0 starts a new case, a message from a number with two open cases and no reference is added to neither, #<case> sends it to that case, a message can be moved to a case of its own, and once a case is closed the number's next message makes a new case. No reply is sent: nothing replies, and no automatic reply for several open cases is set. The setup saves the server settings, setting the Vonage webhook secret when none is set (cleared by the cleanup part), so the user must agree each run; it is skipped if a secret is already set. Keeps the survey, the number and its link, and the cases each run adds.",
+  "kind": "cm",
+  "harness": "cm-conversations.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmcv",
+  "write": "the setup and cleanup parts save the server settings: run them with {\"write\": true} only after the user agrees",
+  "ourNumber": "61491570006",
+  "theirNumbers": ["61491570156", "61491570157"],
+  "survey": {
+    "name": "CM conversation test",
+    "questions": [
+      { "type": "text", "name": "cv_from", "label": "From" },
+      { "type": "conversation", "name": "cv_msg", "label": "Conversation" },
+      { "type": "select_one cv_state", "name": "cv_state", "label": "Status" }
+    ],
+    "choices": { "cv_state": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "cv_state", "finalStatus": "closed" }
+  },
+  "parts": [
+    { "part": "setup", "write": true },
+    { "part": "first", "wait": 120 },
+    { "part": "append", "wait": 120 },
+    { "part": "other", "wait": 120 },
+    { "part": "hash0", "wait": 120 },
+    { "part": "ambiguous", "wait": 120 },
+    { "part": "reference", "wait": 120 },
+    { "part": "move", "wait": 120 },
+    { "part": "closed", "wait": 120 },
+    { "part": "cleanup", "write": true }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "name": "cm-references-notification",
+  "group": "case-management",
+  "description": "References granted by a notification with the Reference target (docs cm-references.rst: Automatically with a reference notification). On submission the record is referenced to a named user, to its submitter, to the users named in a question, or to every member of a role, without being assigned to anyone; a reference that resolves to nobody grants nothing. A reference sends no email. Keeps the survey, the five notifications and the records each run adds.",
+  "kind": "cm",
+  "harness": "cm-references-notification.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmrn",
+  "role": "Accounts",
+  "survey": {
+    "name": "CM reference notification test",
+    "questions": [
+      { "type": "text", "name": "rn_kind", "label": "Kind" },
+      { "type": "select_multiple rn_people", "name": "rn_watchers", "label": "Watchers" },
+      { "type": "select_one rn_status", "name": "rn_status", "label": "Status" }
+    ],
+    "choices": { "rn_people": ["neil", "tom", "sally1"], "rn_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "rn_status", "finalStatus": "closed" }
+  },
+  "cases": [
+    { "kind": "named", "to": "sally1", "answers": {}, "expect": ["sally1"] },
+    { "kind": "submitter", "to": "_submitter", "answers": {}, "expect": ["{user}"] },
+    { "kind": "data", "to": "_data", "question": "rn_watchers", "answers": { "rn_watchers": "tom sally1" }, "expect": ["tom", "sally1"] },
+    { "kind": "role", "to": "{role}", "answers": {}, "expect": ["{roleMembers}"] },
+    { "kind": "nobody", "to": "_data", "question": "rn_watchers", "answers": { "rn_watchers": "" }, "expect": [] }
+  ],
+  "parts": [
+    { "part": "setup" },
+    { "part": "records" },
+    { "part": "check", "wait": 180 }
+  ]
+}

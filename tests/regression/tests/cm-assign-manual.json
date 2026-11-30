@@ -1,0 +1,33 @@
+{
+  "name": "cm-assign-manual",
+  "group": "case-management",
+  "description": "Assigning a record by hand in the console (docs cm-assign.rst: Manually Create/Escalate, Manually Close, Choosing the Form). Edit (lock) assigns yourself, Assign User gives the case to somebody else and reassigns it, assigning to None and Release take people off, each change is in the record's history and the Assigned column shows the owner. The form a case is assigned with is the survey selected in the console: the device's task opens that survey of the bundle. Uses a second user, who is given the case and then taken off. Keeps the two surveys and the record each run adds.",
+  "kind": "cm",
+  "harness": "cm-assign-manual.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cmam",
+  "other": "tom",
+  "survey": {
+    "name": "CM assign test",
+    "questions": [
+      { "type": "text", "name": "am_note", "label": "Note" },
+      { "type": "select_one am_status", "name": "am_status", "label": "Status" }
+    ],
+    "choices": { "am_status": ["open", "closed"] },
+    "caseSettings": { "statusQuestion": "am_status", "finalStatus": "closed" }
+  },
+  "stage2": {
+    "name": "CM assign test stage 2",
+    "questions": [
+      { "type": "text", "name": "am_note", "label": "Note" },
+      { "type": "select_one am_status", "name": "am_status", "label": "Status" },
+      { "type": "text", "name": "am_review", "label": "Review" }
+    ],
+    "choices": { "am_status": ["open", "closed"] }
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "console" },
+    { "part": "form" }
+  ]
+}
