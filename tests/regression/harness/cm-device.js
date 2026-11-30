@@ -6,12 +6,6 @@
 //   reference  a reference is listed read only, and swiping it off on the device removes it on the server
 const me = CONFIG.user;
 const listed = async thread => (await deviceTasks()).filter(t => t.task && t.task.update_id === thread);
-// What a device sends back with its changes, as FieldTask does on refresh
-async function deviceSends(taskAssignments) {
-	const key = (await getJson('/surveyKPI/login/key?form=user')).key;
-	const r = await post('/surveyKPI/myassignments/key/' + encodeURIComponent(key), { assignInput: { deviceId: T.prefix + '-test', data: taskAssignments, userTrail: [] } });
-	return r.ok ? '' : r.status + ' ' + (await r.text()).slice(0, 120);
-}
 async function myCase(a, label) {
 	const id = inst(label);
 	check(label + ': case made', await submit(a.ident, id, { dv_note: label, dv_status: 'open' }));

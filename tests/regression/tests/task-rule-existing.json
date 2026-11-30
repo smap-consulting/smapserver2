@@ -1,0 +1,37 @@
+{
+  "name": "task-rule-existing",
+  "group": "tasks",
+  "description": "Tasks made by a rule from data already submitted, and their initial data (docs task-groups.rst: Apply, Initial Data). A rule applied only to existing data makes a task for each matching record already there and none for a record submitted later. With no initial data the task opens a blank form; with Pre-populate it opens the target survey filled from the record and completing it adds a new record, leaving the source alone; with Update existing results the target is the source survey and completing the task updates that record. The rules are made fresh each run, as they are applied when made, and deleted at the end; the records each run adds are kept.",
+  "kind": "cm",
+  "harness": "task-rule-existing.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkre",
+  "source": {
+    "name": "Task existing source test",
+    "questions": [
+      { "type": "text", "name": "e_name", "label": "Name" },
+      { "type": "text", "name": "e_run", "label": "Run" },
+      { "type": "text", "name": "e_note", "label": "Note" }
+    ]
+  },
+  "target": {
+    "name": "Task existing target test",
+    "questions": [
+      { "type": "text", "name": "e_name", "label": "Name" },
+      { "type": "text", "name": "e_visit", "label": "Visit" }
+    ]
+  },
+  "rules": [
+    { "label": "none", "initial": "blank", "target": "target" },
+    { "label": "prepopulate", "initial": "prepopulate", "target": "target" },
+    { "label": "update", "initial": "update_results", "target": "source" }
+  ],
+  "parts": [
+    { "part": "setup" },
+    { "part": "rules", "wait": 120 },
+    { "part": "later" },
+    { "part": "prepopulate", "wait": 120 },
+    { "part": "update", "wait": 120 },
+    { "part": "cleanup" }
+  ]
+}

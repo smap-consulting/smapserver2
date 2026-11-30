@@ -1,0 +1,37 @@
+{
+  "name": "task-rule-new",
+  "group": "tasks",
+  "description": "Tasks made by a task group's rule from new submissions (docs task-groups.rst: Automatic Tasks, Filtering Tasks, Address Parameters, Start time and Duration, Show Distance, Task Location, Task Names). A submission of the source survey that passes the rule's simple filter (question and value) or advanced filter makes a task in the target survey, assigned as the rule says, named from the group, project and target survey, with the chosen answers as guidance, the source's location, a start a set time after the submission, the duration and the show distance; a submission that fails the filter makes none. Keeps the surveys and the two groups, and the records and tasks each run adds.",
+  "kind": "cm",
+  "harness": "task-rule-new.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkrn",
+  "source": {
+    "name": "Task rule source test",
+    "questions": [
+      { "type": "text", "name": "r_name", "label": "Name" },
+      { "type": "select_one r_kind", "name": "r_kind", "label": "Kind" },
+      { "type": "geopoint", "name": "r_loc", "label": "Location" }
+    ],
+    "choices": { "r_kind": ["yes", "no", "adv"] }
+  },
+  "target": {
+    "name": "Task rule target test",
+    "questions": [ { "type": "text", "name": "tr_note", "label": "Note" } ]
+  },
+  "groups": [
+    { "name": "Task rule simple test", "filter": { "simple": "yes" }, "fires": "yes" },
+    { "name": "Task rule advanced test", "filter": { "advanced": "${r_kind} = 'adv'" }, "fires": "adv" }
+  ],
+  "rule": { "taskAfter": 2, "taskUnits": "hours", "taskDuration": 3, "durationUnits": "hours", "show_dist": 30 },
+  "records": [
+    { "kind": "yes", "loc": "-27.4600 153.0200 0 5" },
+    { "kind": "adv", "loc": "-27.4700 153.0300 0 5" },
+    { "kind": "no", "loc": "-27.4800 153.0400 0 5" }
+  ],
+  "parts": [
+    { "part": "setup" },
+    { "part": "submit" },
+    { "part": "check", "wait": 180 }
+  ]
+}

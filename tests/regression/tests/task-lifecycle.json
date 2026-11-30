@@ -1,0 +1,24 @@
+{
+  "name": "task-lifecycle",
+  "group": "tasks",
+  "description": "The task lifecycle (docs task-lifecycle.rst: Internal Tasks). A task assigned to a user is on their device; submitting it completes it; rejecting it on the device marks it rejected and takes it off the device; cancelling it by an administrator shows it cancelled on the device, and once the device has refreshed it is deleted and no longer listed. Keeps the survey and the group, and the tasks and records each run adds.",
+  "kind": "cm",
+  "harness": "task-lifecycle.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tklc",
+  "survey": {
+    "name": "Task test",
+    "questions": [
+      { "type": "text", "name": "t_name", "label": "Name" },
+      { "type": "geopoint", "name": "t_loc", "label": "Location" },
+      { "type": "text", "name": "t_note", "label": "Note" }
+    ]
+  },
+  "taskGroup": "Task lifecycle test",
+  "parts": [
+    { "part": "setup" },
+    { "part": "complete", "wait": 120 },
+    { "part": "reject" },
+    { "part": "cancel" }
+  ]
+}

@@ -1,4 +1,4 @@
-// Shared helpers for the case management (cm-*) harnesses.  Not run on its own: the runner puts this file in
+// Shared helpers for the case management (cm-*) and task (task-*) harnesses.  Not run on its own: the runner puts this file in
 // front of the test's harness, so the harness body can use everything declared here.  CONFIG is
 //   {"part": <one of the test's parts>, "project": <project id>, "run": <time in ms, the same for every part>,
 //    "user": <the logged in user>, "test": <the test file>, "state": <the state the earlier parts returned>}
@@ -109,6 +109,7 @@ async function submit(ident, instanceID, answers, opts) {
 	const xml = `<?xml version="1.0" encoding="UTF-8"?><main id="${ident}"><meta><instanceID>${xmlEsc(instanceID)}</instanceID></meta>${body}</main>`;
 	const fd = new FormData();
 	fd.append('xml_submission_file', new Blob([xml], { type: 'text/xml' }), 'submission.xml');
+	if (opts.assignmentId) fd.append('assignment_id', String(opts.assignmentId));
 	let url = '/submission/key/' + encodeURIComponent(key);
 	if (opts.opened) url += '/' + encodeURIComponent(opts.opened);
 	const r = await fetch(url + '?deviceID=' + encodeURIComponent(opts.deviceID || T.prefix + '-test'), { method: 'POST', body: fd });
@@ -189,6 +190,46 @@ async function consoleUpdate(sId, groupIdent, instanceid, updates, bulk) {
 	let v = null; try { v = JSON.parse(text); } catch (e) { v = null; }
 	return { ok: r.ok, status: r.status, text: text.slice(0, 160), instanceid: v && v.instanceid };
 }
+// Tasks
+const userId = async ident => { const u = (await getJson('/surveyKPI/userList')).find(x => x.ident === ident); return u ? u.id : null; };
+const utc = d => new Date(d).toISOString().slice(0, 19).replace('T', ' ');
+// A task group by name, made the first time from the settings given (see the task management page's dialog).  Kept.
+async function ensureTaskGroup(settings) {
+	const find = async () => (await getJson('/surveyKPI/tasks/taskgroups/' + CONFIG.project)).find(g => g.name === settings.task_group_name);
+	let g = await find();
+	if (!g) {
+		const r = await post('/surveyKPI/assignments/addSurvey/' + CONFIG.project, { settings: { project_name: 'A project', dl_dist: 0, show_dist: 0, ...settings } });
+		check('task group ' + settings.task_group_name + ' created', r.ok, r.ok ? '' : r.status + ' ' + (await r.text()).slice(0, 160));
+		g = await find();
+	}
+	return g ? (g.tg_id || g.id) : null;
+}
+// Save a task as the Add Task / Edit Task dialog does; props as the dialog sends them.  Returns the response text.
+async function saveTask(tgId, props) {
+	const r = await post('/surveyKPI/api/tasks?preserveInitialData=true&tz=UTC', { task: { id: 0, p_id: CONFIG.project, tg_id: tgId,
+		assign_type: 'tp_user_type', repeat: false, complete_all: false, assign_auto: false, show_dist: 0, lon: 0, lat: 0, ...props } });
+	return { ok: r.ok, status: r.status, text: await r.text() };
+}
+// The task group's tasks as the task management page lists them, all statuses unless given
+async function taskList(tgId, opts) {
+	opts = opts || {};
+	const q = 'tz=UTC' + (opts.user ? '&user=' + opts.user : '') + '&period=' + (opts.period || 'all') + (opts.status ? '&status=' + opts.status : '');
+	const d = await getJson('/surveyKPI/tasks/assignments/' + tgId + '?' + q);
+	return (d.features || []).map(f => ({ ...f.properties, geometry: f.geometry }));
+}
+const taskNamed = async (tgId, name) => (await taskList(tgId)).filter(t => t.name === name);
+// tasks are [{taskId, assignmentId}], as the task management page selects them
+const bulk = (tgId, action, tasks, extra) => post('/surveyKPI/tasks/bulk/' + CONFIG.project + '/' + tgId, { tasks: { action, tasks, ...(extra || {}) } });
+// What a device sends back with its changes, as FieldTask does on refresh
+async function deviceSends(taskAssignments) {
+	const key = (await getJson('/surveyKPI/login/key?form=user')).key;
+	const r = await post('/surveyKPI/myassignments/key/' + encodeURIComponent(key), { assignInput: { deviceId: T.prefix + '-test', data: taskAssignments, userTrail: [] } });
+	return r.ok ? '' : r.status + ' ' + (await r.text()).slice(0, 120);
+}
+// My Work's accept and reject
+const myWorkStatus = (assignment, status, comment) => post('/surveyKPI/assignments/mine/update_status', { assignment: {
+	assignment_id: assignment.assignment.assignment_id, assignment_status: status, task_id: assignment.task.id, task_comment: comment || '',
+	type: assignment.task.type, sIdent: assignment.task.form_id, uuid: assignment.task.update_id } });
 const finish = () => {
 	result.lines = lines;
 	result.pass = lines.length > 0 && lines.every(l => l.indexOf('PASS') === 0) && !result.pending;

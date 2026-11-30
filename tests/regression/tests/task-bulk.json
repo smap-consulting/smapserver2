@@ -1,0 +1,24 @@
+{
+  "name": "task-bulk",
+  "group": "tasks",
+  "description": "Bulk changes to tasks (docs task-bulk.rst). Assign user gives every selected task to one user; Set selected as assigned puts a completed task and a rejected task back to assigned so they can be done again, and back on the user's device; Delete selected cancels the selected tasks, which leave the device once it has seen that. Keeps the survey and the group; the tasks each run adds end cancelled or deleted.",
+  "kind": "cm",
+  "harness": "task-bulk.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkbk",
+  "survey": {
+    "name": "Task test",
+    "questions": [
+      { "type": "text", "name": "t_name", "label": "Name" },
+      { "type": "geopoint", "name": "t_loc", "label": "Location" },
+      { "type": "text", "name": "t_note", "label": "Note" }
+    ]
+  },
+  "taskGroup": "Task bulk test",
+  "parts": [
+    { "part": "setup" },
+    { "part": "assign" },
+    { "part": "redo", "wait": 120 },
+    { "part": "delete" }
+  ]
+}

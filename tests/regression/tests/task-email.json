@@ -1,0 +1,28 @@
+{
+  "name": "task-email",
+  "group": "tasks",
+  "description": "Email tasks (docs task-lifecycle.rst: Email Tasks; email-tasks.rst; task-groups.rst: Email Options). A rule applied to existing data that assigns to email addresses makes a task for each address in the Not Sent state, for an administrator to review, and sends nothing; its subject and body are kept with the rule. Completing a task through its link records the email address as the user. The addresses are on example.invalid, the tasks are deleted and the rule removed at the end of each run, so no email can be sent; the records each run adds are kept.",
+  "kind": "cm",
+  "harness": "task-email.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkem",
+  "emails": ["first@example.invalid", "second@example.invalid"],
+  "emailDetails": { "subject": "Regression task ${m_name}", "content": "Please complete the task for ${m_name}" },
+  "source": {
+    "name": "Task email source test",
+    "questions": [
+      { "type": "text", "name": "m_name", "label": "Name" },
+      { "type": "text", "name": "m_run", "label": "Run" }
+    ]
+  },
+  "target": {
+    "name": "Task rule target test",
+    "questions": [ { "type": "text", "name": "tr_note", "label": "Note" } ]
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "unsent", "wait": 120 },
+    { "part": "complete", "wait": 120 },
+    { "part": "cleanup" }
+  ]
+}

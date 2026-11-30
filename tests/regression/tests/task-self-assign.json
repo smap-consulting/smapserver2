@@ -1,0 +1,24 @@
+{
+  "name": "task-self-assign",
+  "group": "tasks",
+  "description": "Self assign (docs self-assign.rst, task-lifecycle.rst: Assign or Accept, Reject, Self Assign). An unassigned task with Self Assign is offered on users' task lists as new. Accepting it assigns it to the user who accepted; rejecting it leaves it unassigned and still offered, but takes it off that user's list only. A task without Self Assign is not offered. Accept and reject are sent as WebForms and FieldTask send them. Keeps the survey and the group, and the tasks each run adds.",
+  "kind": "cm",
+  "harness": "task-self-assign.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tksa",
+  "survey": {
+    "name": "Task test",
+    "questions": [
+      { "type": "text", "name": "t_name", "label": "Name" },
+      { "type": "geopoint", "name": "t_loc", "label": "Location" },
+      { "type": "text", "name": "t_note", "label": "Note" }
+    ]
+  },
+  "taskGroup": "Task self assign test",
+  "parts": [
+    { "part": "setup" },
+    { "part": "offered" },
+    { "part": "accept" },
+    { "part": "reject" }
+  ]
+}

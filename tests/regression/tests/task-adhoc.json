@@ -1,0 +1,24 @@
+{
+  "name": "task-adhoc",
+  "group": "tasks",
+  "description": "Ad hoc tasks (docs task-groups.rst: Adding a Task Group, Ad Hoc Task Groups; editing-tasks.rst). A task group with only a name holds tasks added by hand. A task added with a name, survey, assignee, start and end, guidance, location and show distance is listed with each of them, and the assignee's device list holds it with its schedule, guidance and location. Editing it renames it and gives it to somebody else, which takes it off the first person's device. Keeps the survey and the group; the task each run adds is deleted at the end.",
+  "kind": "cm",
+  "harness": "task-adhoc.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkah",
+  "other": "tom",
+  "survey": {
+    "name": "Task test",
+    "questions": [
+      { "type": "text", "name": "t_name", "label": "Name" },
+      { "type": "geopoint", "name": "t_loc", "label": "Location" },
+      { "type": "text", "name": "t_note", "label": "Note" }
+    ]
+  },
+  "taskGroup": "Task adhoc test",
+  "parts": [
+    { "part": "setup" },
+    { "part": "add" },
+    { "part": "edit" }
+  ]
+}

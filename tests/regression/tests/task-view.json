@@ -1,0 +1,43 @@
+{
+  "name": "task-view",
+  "group": "tasks",
+  "description": "Viewing tasks (docs viewing-tasks.rst; task-lifecycle.rst: Special Task States; task-groups.rst: Download Distance). The task list of a group can be filtered by user and by period: a week holds tasks scheduled in the last seven days or later, a month the last thirty days, and all of them every task; the page's status filter leaves out cancelled and deleted tasks by default. An assigned task past its scheduled end is shown as late. A group's download distance is kept. Keeps the survey and the group; the run's tasks are deleted at the end.",
+  "kind": "cm",
+  "harness": "task-view.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkvw",
+  "other": "tom",
+  "survey": {
+    "name": "Task test",
+    "questions": [
+      {
+        "type": "text",
+        "name": "t_name",
+        "label": "Name"
+      },
+      {
+        "type": "geopoint",
+        "name": "t_loc",
+        "label": "Location"
+      },
+      {
+        "type": "text",
+        "name": "t_note",
+        "label": "Note"
+      }
+    ]
+  },
+  "taskGroup": "Task view test",
+  "downloadDistance": 5000,
+  "parts": [
+    {
+      "part": "setup"
+    },
+    {
+      "part": "filters"
+    },
+    {
+      "part": "cleanup"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "name": "task-assign-rule",
+  "group": "tasks",
+  "description": "Who a rule assigns its tasks to (docs task-groups.rst: Assignment; editing-tasks.rst: complete all). A rule can take the user from an answer on the record that triggered it, or assign every member of a role. Without complete all, once one assignee completes the task the others' assignments are cancelled; with complete all they stay for the others to do. The role is 'Ops demo - Field' (sally1 and tom); a completion is sent with one member's assignment, standing in for that member. Keeps the surveys and the three groups, and the records each run adds; the run's open tasks are cancelled at the end.",
+  "kind": "cm",
+  "harness": "task-assign-rule.js",
+  "page": "/app/tasks/taskManagement.html",
+  "prefix": "tkar",
+  "role": "Ops demo - Field",
+  "dataUser": "tom",
+  "source": {
+    "name": "Task assign source test",
+    "questions": [
+      {
+        "type": "text",
+        "name": "a_name",
+        "label": "Name"
+      },
+      {
+        "type": "text",
+        "name": "a_user",
+        "label": "Assign to"
+      },
+      {
+        "type": "text",
+        "name": "a_rule",
+        "label": "Rule"
+      }
+    ]
+  },
+  "target": {
+    "name": "Task rule target test",
+    "questions": [
+      {
+        "type": "text",
+        "name": "tr_note",
+        "label": "Note"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "label": "data",
+      "name": "Task assign from data test",
+      "assign": "data"
+    },
+    {
+      "label": "one",
+      "name": "Task assign role test",
+      "assign": "role",
+      "complete_all": false
+    },
+    {
+      "label": "all",
+      "name": "Task assign role complete all test",
+      "assign": "role",
+      "complete_all": true
+    }
+  ],
+  "parts": [
+    {
+      "part": "setup"
+    },
+    {
+      "part": "submit"
+    },
+    {
+      "part": "assigned",
+      "wait": 180
+    },
+    {
+      "part": "completeOne",
+      "wait": 180
+    },
+    {
+      "part": "completeAll",
+      "wait": 180
+    },
+    {
+      "part": "cleanup"
+    }
+  ]
+}

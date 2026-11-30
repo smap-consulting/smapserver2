@@ -1,0 +1,55 @@
+{
+  "name": "task-webforms",
+  "group": "tasks",
+  "description": "Tasks on the WebForms page (docs task-wf.rst; editing-tasks.rst: persist; self-assign.rst). The Tasks tab lists my tasks: an assigned task opens its form for that assignment; a task offered to me (Self Assign) is shown but cannot be opened until it is accepted from the ... menu, after which it opens; a task rejected from the menu, with its reason, is shown in red and can no longer be opened, and is gone from the list when the page is next loaded; a task set to persist stays on the list after I complete it, so it can be done again. Keeps the survey and the group, and the records each run adds; the run's tasks are deleted at the end.",
+  "kind": "cm",
+  "harness": "task-webforms.js",
+  "page": "/app/myWork/index.html",
+  "prefix": "tkwf",
+  "survey": {
+    "name": "Task test",
+    "questions": [
+      {
+        "type": "text",
+        "name": "t_name",
+        "label": "Name"
+      },
+      {
+        "type": "geopoint",
+        "name": "t_loc",
+        "label": "Location"
+      },
+      {
+        "type": "text",
+        "name": "t_note",
+        "label": "Note"
+      }
+    ]
+  },
+  "taskGroup": "Task webforms test",
+  "parts": [
+    {
+      "part": "setup",
+      "page": "/app/tasks/taskManagement.html"
+    },
+    {
+      "part": "listed",
+      "page": "/app/myWork/index.html"
+    },
+    {
+      "part": "menu"
+    },
+    {
+      "part": "persist",
+      "wait": 120
+    },
+    {
+      "part": "after",
+      "page": "/app/myWork/index.html"
+    },
+    {
+      "part": "cleanup",
+      "page": "/app/tasks/taskManagement.html"
+    }
+  ]
+}
