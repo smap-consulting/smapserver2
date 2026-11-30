@@ -213,11 +213,14 @@ counts and failures when the output would be long, as the tool truncates it.
      `{"part":"record","sId","instanceid"}` and `data_audit` that: `_case_closed` is set or empty as `closed` says, and
      unchanged when `sameCloseTime`; `_case_reopened` is set when `reopened`; `_assigned` is `owners` (`{user}` is the
      user); the newest audit entry of `event` exists, after the step, containing `eventText`; and when `notification`
-     the history has the reopened notification.  Then run `{"part":"ops","group","test"}`: the open case's `reopened` must equal the Reopened events in its
-     `data_audit`.  Run `{"part":"import","sId","test"}` (turn `task_file` on with `survey_set_settings` first if it is
+     the history has the reopened notification.  After the reopen step, and before the next step closes the case, check
+     `alert.check` (below).  Then run `{"part":"ops","group","test"}`: it returns `cases`, each with its instance id and the
+     `reopened` counts the lists gave; for each, there must be one count and it must equal the case_reopened events in that
+     record's `data_audit`, and the test's open case must be among them.  Run `{"part":"import","sId","test"}` (turn `task_file` on with `survey_set_settings` first if it is
      off): `data_query` with filter ${cs_note} = 'imported' finds the newest record closed, and its `data_audit` has a
-     case_closed event containing `import.expectEvent`.  After the reopen step, check `alert.check`: an alert event later than
-     the Reopened event, at least the alert's period after it.  ({user} = the whoami user.)
+     case_closed event containing `import.expectEvent`.  `alert.check`: an alert event later than the Reopened event, at
+     least the alert's period after it.  Read the history with `data_audit`, or in the browser with `cache: 'no-store'`, as
+     the browser can serve an old copy of the history.  ({user} = the whoami user.)
    - `cm`: the case management tests (`group` "case-management"), which cover the docs' case-management.rst and the
      pages it links, and the task tests (`group` "tasks"), which cover tasks.rst and the pages it links.  Everything runs in the browser, so no MCP survey step is needed: each test makes its own surveys
      from an xlsx the first time.  The test's `harness` is run with `harness/cm-lib.js` put in front of it, the pair

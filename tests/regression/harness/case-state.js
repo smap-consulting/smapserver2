@@ -7,9 +7,11 @@
 //   {"part": "import", "sId", "test"}
 //       Imports the test's one closed case from a csv file (the survey needs task_file on).
 //   {"part": "ops", "group", "test"}
-//       The reopened count of each of the test's cases in the Operations record lists.
+//       The reopened count of each of the test's cases in the Operations record lists.  The lists do not send a
+//       case's bundle or thread, so a case is found by its link, which names the bundle and the record's instance id.
 //   {"part": "record", "sId", "instanceid"}
-//       The record's case columns as the console reads them: _case_closed, _case_reopened, _assigned.
+//       The record's case columns as the console reads them: _case_closed, _case_reopened, _assigned.  The console
+//       data names the first two by their display names, "Case Closed" and "Case reopened", so either is read.
 const CONFIG = __CONFIG__;
 const H = { 'X-Requested-With': 'XMLHttpRequest' };
 const getJson = url => fetch(url, { headers: H, cache: 'no-store' })
@@ -62,9 +64,17 @@ if (CONFIG.part === 'notification') {
 	for (const type of CONFIG.test.ops.types) {
 		const d = await getJson('/surveyKPI/ops/items?type=' + type);
 		for (const it of (Array.isArray(d) ? d : (d.items || []))) {
-			if (it.gsi === CONFIG.group) result.items.push({ type, thread: it.thread, reopened: it.reopened });
+			// The link is /app/operations_case.html?survey=<bundle>&instanceid=<record>
+			const q = new URLSearchParams((it.link || '').split('?')[1] || '');
+			if (q.get('survey') === CONFIG.group) {
+				result.items.push({ type, instanceid: q.get('instanceid'), reopened: it.reopened });
+			}
 		}
 	}
+	// Each case once, whichever lists it is in; each must report the same count in every list
+	const byCase = {};
+	for (const it of result.items) (byCase[it.instanceid] = byCase[it.instanceid] || new Set()).add(it.reopened);
+	result.cases = Object.entries(byCase).map(([instanceid, counts]) => ({ instanceid, reopened: [...counts] }));
 } else if (CONFIG.part === 'record') {
 	const meta = await getJson('/surveyKPI/survey/' + CONFIG.sId + '/getMeta');
 	const top = meta.forms.find(f => f.name === meta.top_table) || meta.forms[0];
@@ -72,8 +82,8 @@ if (CONFIG.part === 'notification') {
 	const row = (d.features || []).map(f => f.properties).find(p => p.instanceid === CONFIG.instanceid);
 	result.found = !!row;
 	if (row) {
-		result.closed = row._case_closed || null;
-		result.reopened = row._case_reopened || null;
+		result.closed = row._case_closed || row['Case Closed'] || null;
+		result.reopened = row._case_reopened || row['Case reopened'] || null;
 		result.assigned = row._assigned || null;
 	}
 }
