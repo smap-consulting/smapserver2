@@ -680,7 +680,7 @@ public class SubRelationalDB extends Subscriber {
 							remoteUser, instance.getUuid(), survey.surveyData.groupSurveyIdent, survey.surveyData.ident, localisation);
 				} else if(keyPolicy.equals(SurveyManager.KP_DISCARD)) {
 					log.fine("Apply discard policy");
-					discardTableContent(cResults, topLevelForm.tableName, keys.newKey);
+					discardTableContent(cResults, hrkSql, topLevelForm.tableName, keys.newKey);
 				} 
 				
 			}  
@@ -2070,11 +2070,16 @@ public class SubRelationalDB extends Subscriber {
 	 */
 	private void discardTableContent(
 			Connection cRel,
+			String hrkSql,
 			String table,
 			int prikey) throws SQLException, Exception {
 
 		String sqlHrk = "select _hrk from " + table + " where prikey = ?";
 		PreparedStatement pstmtHrk = null;
+
+		// The new record's key is not stored yet unless it was set directly, so work it out from its data
+		String sqlHrkData = "select " + hrkSql + " from " + table + " m where m.prikey = ?";
+		PreparedStatement pstmtHrkData = null;
 
 		String sqlSource = "select prikey from " + table + " where _hrk = ? "
 				+ "and prikey != ? "
@@ -2096,6 +2101,14 @@ public class SubRelationalDB extends Subscriber {
 			ResultSet rs = pstmtHrk.executeQuery();
 			if(rs.next()) {
 				hrk = rs.getString(1);
+			}
+			if(hrk == null) {
+				pstmtHrkData = cRel.prepareStatement(sqlHrkData);
+				pstmtHrkData.setInt(1, prikey);
+				rs = pstmtHrkData.executeQuery();
+				if(rs.next()) {
+					hrk = rs.getString(1);
+				}
 			}
 
 			// Get the prikey of existing data
@@ -2121,6 +2134,7 @@ public class SubRelationalDB extends Subscriber {
 
 		} finally {
 			if(pstmtHrk != null) try{pstmtHrk.close();}catch(Exception e) {}
+			if(pstmtHrkData != null) try{pstmtHrkData.close();}catch(Exception e) {}
 			if(pstmtSource != null) try{pstmtSource.close();}catch(Exception e) {}
 			if(pstmtCloseNew != null) try{pstmtCloseNew.close();}catch(Exception e) {}
 		}
