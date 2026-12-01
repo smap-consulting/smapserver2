@@ -1,6 +1,6 @@
 ---
 name: regression-test
-description: Run the Smap regression tests against the server the smap MCP connection points at, using the MCP tools to check or create each test survey and Chrome to run it in the webform. Invoke with an optional test name e.g. "regression-test regex-constraints", a group e.g. "regression-test case-management" or "regression-test tasks", or no argument for all tests.
+description: Run the Smap regression tests against the server the smap MCP connection points at, using the MCP tools to check or create each test survey and Chrome to run it in the webform. Invoke with an optional test name e.g. "regression-test regex-constraints", a group e.g. "regression-test case-management", "regression-test tasks" or "regression-test modules", or no argument for all tests.
 argument-hint: [test name]
 ---
 
@@ -222,7 +222,8 @@ counts and failures when the output would be long, as the tool truncates it.
      least the alert's period after it.  Read the history with `data_audit`, or in the browser with `cache: 'no-store'`, as
      the browser can serve an old copy of the history.  ({user} = the whoami user.)
    - `cm`: the case management tests (`group` "case-management"), which cover the docs' case-management.rst and the
-     pages it links, and the task tests (`group` "tasks"), which cover tasks.rst and the pages it links.  Everything runs in the browser, so no MCP survey step is needed: each test makes its own surveys
+     pages it links, the task tests (`group` "tasks"), which cover tasks.rst and the pages it links, and the module tests
+     (`group` "modules"), which cover hiding modules from a user and the module a user starts in.  Everything runs in the browser, so no MCP survey step is needed: each test makes its own surveys
      from an xlsx the first time.  The test's `harness` is run with `harness/cm-lib.js` put in front of it, the pair
      wrapped as `window.__rt = (async (CFG) => { <cm-lib.js> <harness> })(<config>)`; store both bodies and the test
      file in localStorage once (see Running a harness).  Open `{server}{page}`, and run each of the test's `parts` in
@@ -234,13 +235,15 @@ counts and failures when the output would be long, as the tool truncates it.
      settings: before the run ask the user and wait for a clear yes, every run, and pass `"write": true` in its
      config.  Re-running a part with the same `run` resubmits records that already exist, so start a fresh `run` to
      repeat one.  Names the tests use: users `tom` and `sally1`, role `Accounts` (it must have a member) and role
-     `Ops demo - Field` (exactly two members, as task-assign-rule assigns to both).
+     `Ops demo - Field` (exactly two members, as task-assign-rule assigns to both).  The module tests make the user `modules-test`
+     (an enumerator whose password nobody knows) and keep it; module-menu changes the logged in user's own hidden and
+     start modules and its restore part puts them back, so run restore even when an earlier part fails.
 4. Do not submit forms.  Tests leave no data, apart from the settings-secrets write checks, which
    put the setting they use back as it was, the records and tasks the xss test keeps in its own
    survey, the records and trail the dashboard-map test keeps, the records and grid the
    dashboard-region test keeps, the records the sqli-filter and sqli-autoupdate tests keep, and the
    records and duplicate upload the submission-totals test keeps, and the records the update-conflicts
-   test adds to its own surveys, one per scenario each run, and the two records the case-alerts test adds each run, and the notifications the conflict-notifications test keeps on the update-conflicts surveys and the six records it adds to them each run, and the notification the operational-issues test keeps on the case-alerts survey and the record it adds there each run, and the survey and two notifications the multiple-assignees test keeps and the three records it adds each run, and the survey, record, notification and task group the server-expressions test keeps, and the survey the form-expressions test keeps, and the survey the xform-upload test keeps, and the survey, notification and record the case-states test keeps (plus a new record each run), and for each `cm` test the surveys, notifications, alert and records its description says it keeps; cm-conversations also keeps its number 61491570006 (from the range reserved for fiction) linked to its survey, and clears the webhook secret it set.  The task tests delete or cancel the tasks each run makes for other people, and task-rule-existing and task-email remove the rules they make each run; task-email's tasks go to addresses on example.invalid and are never sent.
+   test adds to its own surveys, one per scenario each run, and the two records the case-alerts test adds each run, and the notifications the conflict-notifications test keeps on the update-conflicts surveys and the six records it adds to them each run, and the notification the operational-issues test keeps on the case-alerts survey and the record it adds there each run, and the survey and two notifications the multiple-assignees test keeps and the three records it adds each run, and the survey, record, notification and task group the server-expressions test keeps, and the survey the form-expressions test keeps, and the survey the xform-upload test keeps, and the survey, notification and record the case-states test keeps (plus a new record each run), and for each `cm` test the surveys, notifications, alert and records its description says it keeps; cm-conversations also keeps its number 61491570006 (from the range reserved for fiction) linked to its survey, and clears the webhook secret it set.  The task tests delete or cancel the tasks each run makes for other people, and task-rule-existing and task-email remove the rules they make each run; task-email's tasks go to addresses on example.invalid and are never sent.  module-xls deletes the users its upload makes.
 
 ## Report
 

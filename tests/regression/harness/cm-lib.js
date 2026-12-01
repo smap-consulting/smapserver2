@@ -230,6 +230,57 @@ async function deviceSends(taskAssignments) {
 const myWorkStatus = (assignment, status, comment) => post('/surveyKPI/assignments/mine/update_status', { assignment: {
 	assignment_id: assignment.assignment.assignment_id, assignment_status: status, task_id: assignment.task.id, task_comment: comment || '',
 	type: assignment.task.type, sIdent: assignment.task.form_id, uuid: assignment.task.update_id } });
+// Users, as the users page lists and saves them
+const userListAll = () => getJson('/surveyKPI/userList');
+const findUser = async ident => (await userListAll()).find(u => u.ident === ident) || null;
+// The user as the users page sends it back: ids only for groups, projects, roles and organisations
+const asSaved = (u, changes) => ({ id: u.id, ident: u.ident, name: u.name, email: u.email || '', language: u.language,
+	groups: (u.groups || []).map(g => ({ id: g.id })), projects: (u.projects || []).map(p => ({ id: p.id })),
+	roles: (u.roles || []).map(r => ({ id: r.id })), orgs: (u.orgs || []).map(o => ({ id: o.id })),
+	hidden_modules: u.hidden_modules || '', start_module: u.start_module || '', ...(changes || {}) });
+async function saveUser(user) {
+	const r = await fetch('/surveyKPI/userList', { method: 'POST', headers: { ...H, 'Content-Type': 'application/x-www-form-urlencoded' }, body: JSON.stringify([user]) });
+	return { ok: r.ok, status: r.status, text: (await r.text()).slice(0, 300) };
+}
+// A password nobody will know, for a test user that is never logged in as
+const throwawayPassword = () => 'Rt-' + crypto.randomUUID() + '-' + crypto.randomUUID().slice(0, 8) + '!Q9';
+// The files in an xlsx, by name, as text
+async function unzip(blob) {
+	const buf = new Uint8Array(await blob.arrayBuffer()), dv = new DataView(buf.buffer);
+	let eocd = buf.length - 22;
+	while (eocd > 0 && dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+	const count = dv.getUint16(eocd + 10, true);
+	let p = dv.getUint32(eocd + 16, true);
+	const files = {}, dec = new TextDecoder();
+	for (let i = 0; i < count; i++) {
+		const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+		const nameLen = dv.getUint16(p + 28, true), extra = dv.getUint16(p + 30, true), comment = dv.getUint16(p + 32, true);
+		const local = dv.getUint32(p + 42, true);
+		const name = dec.decode(buf.slice(p + 46, p + 46 + nameLen));
+		const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+		const data = buf.slice(start, start + size);
+		files[name] = method === 0 ? dec.decode(data)
+			: await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+		p += 46 + nameLen + extra + comment;
+	}
+	return files;
+}
+// The first sheet of an xlsx as rows of cell text
+async function readSheet(blob) {
+	const files = await unzip(blob);
+	const doc = t => new DOMParser().parseFromString(t, 'application/xml');
+	const shared = files['xl/sharedStrings.xml'] ? [...doc(files['xl/sharedStrings.xml']).getElementsByTagName('si')].map(si => si.textContent) : [];
+	const sheetName = Object.keys(files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort()[0];
+	const col = ref => ref.replace(/\d+$/, '').split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+	return [...doc(files[sheetName]).getElementsByTagName('row')].map(row => {
+		const cells = [];
+		for (const c of row.getElementsByTagName('c')) {
+			const v = c.getElementsByTagName('v')[0], is = c.getElementsByTagName('is')[0];
+			cells[col(c.getAttribute('r'))] = c.getAttribute('t') === 's' ? shared[Number(v.textContent)] : is ? is.textContent : v ? v.textContent : '';
+		}
+		return [...cells].map(x => x === undefined ? '' : x);
+	});
+}
 const finish = () => {
 	result.lines = lines;
 	result.pass = lines.length > 0 && lines.every(l => l.indexOf('PASS') === 0) && !result.pending;

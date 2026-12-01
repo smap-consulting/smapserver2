@@ -1,5 +1,7 @@
 package org.smap.sdal.managers;
 
+import org.smap.sdal.constants.SmapModules;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -150,7 +152,9 @@ public class UserManager {
 					+ "o.password_expiry, "
 					+ "u.basic_password, "
 					+ "u.totp_secret, "
-					+ "u.totp_confirmed "
+					+ "u.totp_confirmed, "
+					+ "u.hidden_modules, "
+					+ "u.start_module "
 					+ "from users u, organisation o, enterprise e "
 					+ "where u.ident = ? "
 					+ "and u.o_id = o.id "
@@ -218,6 +222,8 @@ public class UserManager {
 				
 				user.twoFactorEnabled = resultSet.getString("totp_secret") != null
 						&& resultSet.getBoolean("totp_confirmed");
+				user.hidden_modules = resultSet.getString("hidden_modules");
+				user.start_module = resultSet.getString("start_module");
 
 				passwordAge = resultSet.getInt("password_age");
 				orgPasswordExpiry = resultSet.getInt("password_expiry");
@@ -275,6 +281,10 @@ public class UserManager {
 					canResetPassword = true;
 				} 
 			}
+
+			// The module the user starts in after logging on
+			user.landing_module = SmapModules.landing(user.start_module, user.hidden_modules, user.groups);
+			user.landing_page = SmapModules.page(user.landing_module);
 
 			/*
 			 * Get the projects that the user belongs to
@@ -526,17 +536,18 @@ public class UserManager {
 		 * basic_password set - see the section 5 comment in a24-smap-volatile.conf.
 		 */
 		String sql = "insert into users (ident, realm, name, email, o_id, imported, "
-				+ "language, password, basic_password, created, password_set) " +
+				+ "language, password, basic_password, created, password_set, hidden_modules, start_module) " +
 				" values (?, ?, ?, ?, ?, ?, ?, "
 				+ "md5(?),"
 				+ "crypt(?, gen_salt('bf', 10)),"
-				+ " now(), now());";
+				+ " now(), now(), ?, ?);";
 
 		PreparedStatement pstmt = null;
 
 		try {
 			PasswordManager pwm = new PasswordManager(sd, localisation.getLocale(), localisation, userIdent, serverName);	// For new users use the ident of the user creating this user
 			pwm.checkStrength(u.password);
+			SmapModules.check(u, localisation);		// Hidden and start modules
 
 			String language = u.language;
 			if(language == null || language.trim().length() == 0) {
@@ -556,6 +567,8 @@ public class UserManager {
 			pstmt.setString(7,  HtmlSanitise.checkCleanName(language, localisation));
 			pstmt.setString(8, u.ident + ":smap:" + u.password);		// Digest HA1 for the device locations
 			pstmt.setString(9, u.password);
+			pstmt.setString(10, u.hidden_modules);
+			pstmt.setString(11, u.start_module);
 			log.fine("SQL: " + pstmt.toString());
 			pstmt.executeUpdate();
 
@@ -949,6 +962,19 @@ public class UserManager {
 					u.o_id = adminUserOrgId;
 				}
 				
+				// Hidden and start modules, checked against the groups the user will have.  A switch of organisation
+				// restores saved settings, which must not stop the switch, so settings that no longer pass are dropped
+				if(isSwitch) {
+					try {
+						SmapModules.check(u, localisation);
+					} catch (ApplicationException e) {
+						u.hidden_modules = null;
+						u.start_module = null;
+					}
+				} else {
+					SmapModules.check(u, localisation);
+				}
+
 				// Update the saved settings for this user
 				updateSavedSettings(sd, u, u.id, u.o_id, isOrgUser, isSecurityManager);
 				
@@ -979,6 +1005,8 @@ public class UserManager {
 								+ "name = ?, " 
 								+ "email = ?, "
 								+ "o_id = ?, "
+								+ "hidden_modules = ?, "
+								+ "start_module = ?, "
 								+ "reset_total_tasks = true "	// recalculate task count cache
 								+ "where "
 								+ "id = ?";
@@ -991,6 +1019,8 @@ public class UserManager {
 								+ "name = ?, " 
 								+ "email = ?, "
 								+ "o_id = ?, "
+								+ "hidden_modules = ?, "
+								+ "start_module = ?, "
 								+ "reset_total_tasks = true, "	// recalculate task count cache
 								+ "password = md5(?), "			// Digest HA1, still checked by the device locations
 								+ "basic_password = crypt(?, gen_salt('bf', 10)), "
@@ -1021,12 +1051,14 @@ public class UserManager {
 						pstmt.setString(4, HtmlSanitise.checkCleanName(u.email, localisation));
 					}
 					pstmt.setInt(5, u.o_id);
+					pstmt.setString(6, u.hidden_modules);
+					pstmt.setString(7, u.start_module);
 					if(u.password == null) {
-						pstmt.setInt(6, u.id);
-					} else {
-						pstmt.setString(6, pwdString);
-						pstmt.setString(7, u.password);
 						pstmt.setInt(8, u.id);
+					} else {
+						pstmt.setString(8, pwdString);
+						pstmt.setString(9, u.password);
+						pstmt.setInt(10, u.id);
 					}
 
 					log.fine("Update user details: " + pstmt.toString());
@@ -1832,6 +1864,8 @@ public class UserManager {
 				+ "u.o_id as u_o_id, "
 				+ "o.name as o_name, "
 				+ "u.language, "
+				+ "u.hidden_modules, "
+				+ "u.start_module, "
 				+ "u.totp_secret is not null and u.totp_confirmed as two_factor "
 				+ "from users u, organisation o "
 				+ "where (u.o_id = ? or u.id in (select uo.u_id from user_organisation uo where uo.o_id = ?)) "
@@ -1952,6 +1986,8 @@ public class UserManager {
 					user.name = rs.getString("u_name");
 					user.email = rs.getString("u_email");
 					user.language = rs.getString("language");
+					user.hidden_modules = rs.getString("hidden_modules");
+					user.start_module = rs.getString("start_module");
 					if(usersOrgId == oId) {
 						user.current_org_name = rs.getString("o_name");
 						user.current_org_id = usersOrgId;

@@ -404,6 +404,8 @@ CREATE TABLE users (
 	totp_confirmed boolean default false,	-- Two factor is only active once a code has been verified
 	totp_enrolled timestamp with time zone,
 	totp_last_counter bigint,		-- Last accepted time step, stops a code being replayed
+	hidden_modules text,			-- Modules hidden from the user's Modules menu, comma separated
+	start_module text,				-- The module the user starts in after logging on, null for the default
 	one_time_password varchar(36),	-- For password reset
 	one_time_password_expiry timestamp with time zone,		-- Time and date one time password expires
 	one_time_password_sent timestamp with time zone,		-- Time and date one time password was sent

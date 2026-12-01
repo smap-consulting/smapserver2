@@ -1,0 +1,19 @@
+{
+  "name": "module-menu",
+  "group": "modules",
+  "description": "What hidden modules and a start module do for the user (January release, customer request). Hidden modules are left out of the Modules menu on every page and of the home page's menu bar, while the others stay. Logging on from the home page (its Login button opens /app/start.html) opens the start module; with no start module it opens Admin for a user who has it, then Analysis, then Web Forms. Hiding a module changes only the menus: its pages and services still work for a user whose groups allow them. Run as the logged in user, whose own hidden and start modules are changed and put back as they were at the end.",
+  "kind": "cm",
+  "harness": "module-menu.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "mdmn",
+  "hide": ["reports", "locations", "mailouts", "webforms"],
+  "start": "analysis",
+  "parts": [
+    { "part": "setup" },
+    { "part": "menu", "page": "/app/tasks/managed_forms.html" },
+    { "part": "home", "page": "/" },
+    { "part": "landed", "page": "/app/start.html" },
+    { "part": "default" },
+    { "part": "restore" }
+  ]
+}

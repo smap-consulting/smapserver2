@@ -1,0 +1,18 @@
+{
+  "name": "module-save",
+  "group": "modules",
+  "description": "Hidden modules and start module saved on a user (January release, customer request). An administrator can hide modules from a user's Modules menu and choose the module the user starts in. The server keeps the hidden modules in menu order, refuses a name that is not a module, refuses hiding Admin from a user with the Admin group, refuses a start module the user's security groups do not give access to (an enumerator cannot start in Analysis) or that is hidden, and clears both when they are emptied. Uses the test user modules-test (Enumerator in A project, a password nobody knows), made the first time and kept with no hidden or start module.",
+  "kind": "cm",
+  "harness": "module-save.js",
+  "page": "/app/fieldManager/userManagement.html",
+  "prefix": "mdsv",
+  "testUser": "modules-test",
+  "project": "A project",
+  "parts": [
+    { "part": "setup" },
+    { "part": "save" },
+    { "part": "refused" },
+    { "part": "groups" },
+    { "part": "cleanup" }
+  ]
+}

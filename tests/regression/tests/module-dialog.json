@@ -1,0 +1,17 @@
+{
+  "name": "module-dialog",
+  "group": "modules",
+  "description": "Hidden modules and start module in the users page's user dialog (January release, customer request). The Modules section ticks each module shown in the user's Modules menu. The Start module list offers only modules the ticked security groups give access to and that are shown, and follows changes to either: an enumerator is offered Web Forms only, an analyst also Analysis, unless Analysis is unticked. Admin is ticked and cannot be unticked while the Admin group is ticked. Saving from the dialog keeps the choices. Uses the test user modules-test from module-save, left with no hidden or start module.",
+  "kind": "cm",
+  "harness": "module-dialog.js",
+  "page": "/app/fieldManager/userManagement.html",
+  "prefix": "mddg",
+  "testUser": "modules-test",
+  "project": "A project",
+  "parts": [
+    { "part": "setup" },
+    { "part": "dialog" },
+    { "part": "saved" },
+    { "part": "cleanup" }
+  ]
+}

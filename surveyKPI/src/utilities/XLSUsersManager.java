@@ -18,6 +18,7 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 
 */
 
+import org.smap.sdal.constants.SmapModules;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -110,6 +111,11 @@ public class XLSUsersManager {
 				} else {
 					value = user.language;
 				}
+			} else if(name.equals("hidden_modules")) {
+				// Separated as projects and roles are
+				value = user.hidden_modules == null ? "" : user.hidden_modules.replace(",", "; ");
+			} else if(name.equals("start_module")) {
+				value = user.start_module;
 			} else if(name.equals("2fa")) {
 				// Reported only.  getXLSUsersList ignores this column, so two factor can
 				// never be turned on or off by importing a spreadsheet.
@@ -188,6 +194,8 @@ public class XLSUsersManager {
 		cols.add(new Column(localisation, colNumber++, "projects", false, styles.get("header_tasks"), false));
 		cols.add(new Column(localisation, colNumber++, "roles", false, styles.get("header_tasks"), false));
 		cols.add(new Column(localisation, colNumber++, "language", false, styles.get("header_tasks"), false));
+		cols.add(new Column(localisation, colNumber++, "hidden_modules", false, styles.get("header_tasks"), false));
+		cols.add(new Column(localisation, colNumber++, "start_module", false, styles.get("header_tasks"), false));
 		cols.add(new Column(localisation, colNumber++, "2fa", false, styles.get("header_tasks"), false));
 		
 		return cols;
@@ -309,6 +317,8 @@ public class XLSUsersManager {
 							u.email = XLSUtilities.getColumn(row, "email", header, lastCellNum, null);	
 							u.password = XLSUtilities.getColumn(row, "password", header, lastCellNum, null);
 							u.language = XLSUtilities.getColumn(row, "language", header, lastCellNum, null);
+							u.hidden_modules = XLSUtilities.getColumn(row, "hidden_modules", header, lastCellNum, null);
+							u.start_module = XLSUtilities.getColumn(row, "start_module", header, lastCellNum, null);
 							
 							// Get security groups
 							ArrayList<UserGroup> groups = GeneralUtilityMethods.getSecurityGroups(sd);
@@ -368,6 +378,13 @@ public class XLSUsersManager {
 								msg = msg.replace("%s1", String.valueOf(j));
 								throw new ApplicationException(msg);
 							}
+							// Hidden and start modules, checked against the user's groups
+							try {
+								SmapModules.check(u, localisation);
+							} catch (ApplicationException e) {
+								throw new ApplicationException(e.getMessage() + " (" + GeneralUtilityMethods.getSafeText(u.ident, true) + ", row " + j + ")");
+							}
+
 							// Validate projects and set project id
 							for(Project p : u.projects) {
 								pstmt.setString(2, p.name);

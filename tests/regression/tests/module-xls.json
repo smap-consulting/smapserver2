@@ -1,0 +1,18 @@
+{
+  "name": "module-xls",
+  "group": "modules",
+  "description": "Hidden modules and start module in the users spreadsheet (January release, customer request). The downloaded users.xlsx has hidden_modules and start_module columns with each user's settings, hidden modules separated by ; as projects and roles are. Uploading a sheet with those columns creates users with them, and a row whose start module the user's groups do not allow (an enumerator starting in Analysis) or that names no module is refused with the reason and creates no user. Uses the test user modules-test from module-save, whose settings are put back at the end; users the upload creates are deleted at the end.",
+  "kind": "cm",
+  "harness": "module-xls.js",
+  "page": "/app/fieldManager/userManagement.html",
+  "prefix": "mdxl",
+  "testUser": "modules-test",
+  "project": "A project",
+  "parts": [
+    { "part": "setup" },
+    { "part": "download" },
+    { "part": "upload" },
+    { "part": "refused" },
+    { "part": "cleanup" }
+  ]
+}

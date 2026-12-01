@@ -1045,3 +1045,7 @@ update record_user set source = 'backfill' where source is null and access = 'ow
 
 -- The role an owner of a case was assigned through, so it can be shown who has a case because of a role
 alter table record_user add column if not exists via_role text;
+
+-- Modules an administrator has hidden from a user's Modules menu, and the module the user starts in after logging on
+alter table users add column if not exists hidden_modules text;
+alter table users add column if not exists start_module text;
