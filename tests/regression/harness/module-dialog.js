@@ -1,11 +1,12 @@
 // The Modules section of the users page's user dialog.  Parts:
 //   setup    the test user is an enumerator with no hidden or start module
-//   dialog   on the users page: the modules all ticked, the start list follows the groups and the ticks, Admin stays
+//   dialog   on the users page: the modules all ticked, those listed and the start list follow the groups and the ticks, Admin stays
 //            ticked for an administrator; then Reports unticked, Workflow chosen as the start module and saved
 //   saved    the server has what the dialog saved
 //   cleanup  back to an enumerator with no hidden or start module
 const ENUM = 3, ADMIN = 1, ANALYST = 2;
 const options = () => [...document.querySelectorAll('#user_start_module option')].map(o => o.value).filter(v => v);
+const listed = () => [...document.querySelectorAll('#user_modules .form-check:not(.d-none) input')].map(b => b.value);
 const moduleBox = name => document.querySelector('#user_modules input[value="' + name + '"]');
 const groupBox = id => document.querySelector('#user_groups input[value="' + id + '"]');
 const tick = (box, on) => { if (box && box.checked !== on) box.click(); };
@@ -23,17 +24,20 @@ if (CONFIG.part === 'setup') {
 		edit.click();
 		await waitFor(() => document.querySelector('#create_user_popup.show') && moduleBox('admin'), 10000, 250);
 		const boxes = [...document.querySelectorAll('#user_modules input')];
-		check('every module listed and ticked', boxes.length === 13 && boxes.every(b => b.checked), boxes.length + ' modules, ' + boxes.filter(b => b.checked).length + ' ticked');
+		check('every module ticked', boxes.length === 13 && boxes.every(b => b.checked), boxes.length + ' modules, ' + boxes.filter(b => b.checked).length + ' ticked');
+		check('an enumerator is shown Web Forms only', listed().join(',') === 'webforms', listed().join(','));
 		check('an enumerator is offered Web Forms only', options().join(',') === 'webforms', options().join(','));
 		tick(groupBox(ANALYST), true);
+		check('ticking Analyst lists the analyst modules at once', listed().indexOf('analysis') >= 0 && listed().indexOf('edit') >= 0 && listed().indexOf('operations') < 0, listed().join(','));
 		check('ticking Analyst offers Analysis and the analyst modules', options().indexOf('analysis') >= 0 && options().indexOf('edit') >= 0 && options().indexOf('operations') < 0, options().join(','));
 		tick(moduleBox('analysis'), false);
 		check('unticking Analysis takes it off the start list', options().indexOf('analysis') < 0, options().join(','));
 		tick(groupBox(ADMIN), true);
 		check('with the Admin group, Admin is ticked and cannot be unticked', moduleBox('admin').checked && moduleBox('admin').disabled);
-		check('and Operations can be chosen', options().indexOf('operations') >= 0, options().join(','));
+		check('and Operations is listed and can be chosen', listed().indexOf('operations') >= 0 && options().indexOf('operations') >= 0, options().join(','));
 		tick(groupBox(ADMIN), false);
 		check('without it, Admin can be unticked again', !moduleBox('admin').disabled);
+		check('and Operations is no longer listed', listed().indexOf('operations') < 0, listed().join(','));
 		tick(moduleBox('analysis'), true);
 		tick(moduleBox('reports'), false);
 		const start = document.querySelector('#user_start_module');
