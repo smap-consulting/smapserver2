@@ -37,12 +37,6 @@
 	</build>
 	<dependencies>
 
-        <dependency>
-            <groupId>smapserver</groupId>
-            <artifactId>javarosa</artifactId>
-            <version>3.1.4</version>
-        </dependency>
-
 		<dependency>
 			<groupId>smapserver</groupId>
 			<artifactId>amazon</artifactId>
