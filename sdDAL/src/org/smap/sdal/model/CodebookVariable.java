@@ -12,6 +12,8 @@ public class CodebookVariable {
 	public String label;
 	public String hint;
 	public String type;				// Type as written in an XLSForm, without the list name
+	public String format;			// What the value holds, in words, for questions that do not list choices
+	public boolean hidden;			// True if the question is not shown to the person filling in the form
 	public String listName;
 	public String required;			// "yes" or the expression
 	public String relevance;

@@ -155,9 +155,37 @@ public class CodebookManager {
 					v.name = mi.name;
 					v.type = (mi.sourceParam != null) ? mi.sourceParam : mi.type;
 					v.label = plain(mi.display_name);
+					if(v.label != null && v.label.equals(v.type)) {
+						v.label = null;			// The display name defaults to the type, which says nothing more
+					}
+					v.format = getFormat(v.type);
+					v.hidden = true;
 					cb.meta.add(v);
 				}
 			}
+		}
+
+		/*
+		 * Every submission has a unique identifier, and a name when the survey defines one
+		 */
+		CodebookVariable id = new CodebookVariable();
+		id.number = ++cb.variableCount;
+		id.name = "instanceID";
+		id.type = "text";
+		id.format = localisation.getString("cbk_f_instanceid");
+		id.hidden = true;
+		cb.meta.add(id);
+
+		String instanceName = empty(s.surveyData.instanceNameDefn);
+		if(instanceName != null) {
+			CodebookVariable in = new CodebookVariable();
+			in.number = ++cb.variableCount;
+			in.name = "instanceName";
+			in.type = "calculate";
+			in.format = localisation.getString("cbk_f_instancename");
+			in.calculation = instanceName;
+			in.hidden = true;
+			cb.meta.add(in);
 		}
 
 		Form main = s.getFirstForm();
@@ -264,6 +292,9 @@ public class CodebookManager {
 		if(q.isSelect()) {
 			v.listName = q.list_name;
 		}
+		v.format = getFormat(v.type);
+		v.hidden = !q.visible || q.propertyType || q.type.equals("server_calculate")
+				|| v.type.equals(GeneralUtilityMethods.BACKGROUND_GEOPOINT);
 
 		if(q.required) {
 			v.required = isExpression(q.required_expression) ? q.required_expression : "yes";
@@ -313,6 +344,56 @@ public class CodebookManager {
 			type = q.type;
 		}
 		return type;
+	}
+
+	/*
+	 * Describe what the value of a question holds, null if there is nothing useful to say
+	 */
+	private String getFormat(String type) {
+		if(type == null) {
+			return null;
+		}
+		String key;
+		switch(type) {
+			case "text":
+			case "string": key = "cbk_f_text"; break;
+			case "integer":
+			case "int": key = "cbk_f_integer"; break;
+			case "decimal": key = "cbk_f_decimal"; break;
+			case "date": key = "cbk_f_date"; break;
+			case "today": key = "cbk_f_today"; break;
+			case "time": key = "cbk_f_time"; break;
+			case "dateTime": key = "cbk_f_datetime"; break;
+			case "geopoint": key = "cbk_f_geopoint"; break;
+			case "geoshape":
+			case "geopolygon": key = "cbk_f_geoshape"; break;
+			case "geotrace":
+			case "geolinestring": key = "cbk_f_geotrace"; break;
+			case "geocompound": key = "cbk_f_geocompound"; break;
+			case GeneralUtilityMethods.BACKGROUND_GEOPOINT: key = "cbk_f_background_geopoint"; break;
+			case "image": key = "cbk_f_image"; break;
+			case "audio": key = "cbk_f_audio"; break;
+			case "video": key = "cbk_f_video"; break;
+			case "file": key = "cbk_f_file"; break;
+			case "barcode": key = "cbk_f_barcode"; break;
+			case "range": key = "cbk_f_range"; break;
+			case "acknowledge": key = "cbk_f_acknowledge"; break;
+			case "rank": key = "cbk_f_rank"; break;
+			case "calculate": key = "cbk_f_calculate"; break;
+			case "server_calculate": key = "cbk_f_server_calculate"; break;
+			case "conversation": key = "cbk_f_conversation"; break;
+			case "audit": key = "cbk_f_audit"; break;
+			case "start": key = "cbk_f_start"; break;
+			case "end": key = "cbk_f_end"; break;
+			case "deviceid": key = "cbk_f_deviceid"; break;
+			case "start-geopoint": key = "cbk_f_start_geopoint"; break;
+			case "username": key = "cbk_f_username"; break;
+			case "phonenumber": key = "cbk_f_phonenumber"; break;
+			case "simserial": key = "cbk_f_simserial"; break;
+			case "subscriberid": key = "cbk_f_subscriberid"; break;
+			default: key = null;
+		}
+		return key == null ? null : localisation.getString(key);
 	}
 
 	private String getCalculation(Question q) {
@@ -492,7 +573,7 @@ public class CodebookManager {
 		int dest = 0;
 		if(cb.meta.size() > 0) {
 			String heading = localisation.getString("cbk_meta");
-			addHeading(document, root, heading, "cbk" + dest++);
+			addHeading(document, writer, root, heading, "cbk" + dest++);
 			document.add(getVariableTable(cb.meta, landscape));
 		}
 		for(CodebookForm f : cb.forms) {
@@ -503,7 +584,7 @@ public class CodebookManager {
 				heading = localisation.getString("cbk_repeat") + ": "
 						+ (f.repeatLabel != null ? f.repeatLabel + " (" + f.repeatName + ")" : f.repeatName);
 			}
-			addHeading(document, root, heading, "cbk" + dest++);
+			addHeading(document, writer, root, heading, "cbk" + dest++);
 			if(f.repeatName != null) {
 				StringBuilder sb = new StringBuilder();
 				sb.append(localisation.getString("cbk_in_form")).append(": ").append(f.parentForm);
@@ -525,7 +606,11 @@ public class CodebookManager {
 		document.close();
 	}
 
-	private void addHeading(Document document, PdfOutline root, String heading, String dest) throws Exception {
+	private void addHeading(Document document, PdfWriter writer, PdfOutline root, String heading, String dest) throws Exception {
+		// Keep a heading with the start of its table
+		if(writer.getVerticalPosition(true) - document.bottom() < 120) {
+			document.newPage();
+		}
 		Phrase ph = PdfFonts.getPhrase(heading, true, 12);
 		Chunk anchor = new Chunk("\u200b");
 		anchor.setLocalDestination(dest);
@@ -590,13 +675,14 @@ public class CodebookManager {
 			if(v.hint != null) {
 				qc.addElement(small(v.hint));
 			}
+			if(v.hidden) {
+				qc.addElement(small(localisation.getString("cbk_hidden")));
+			}
 			setDirection(qc, v.label, v.hint);
 			t.addCell(qc);
 
 			// Values
-			PdfPCell valc = new PdfPCell();
-			valc.setBorderColor(BaseColor.LIGHT_GRAY);
-			valc.setPadding(4);
+			PdfPCell valc = emptyCell();
 			if(v.choices != null) {
 				if(v.choices.isEmpty()) {
 					valc.addElement(small(localisation.getString("cbk_no_choices")));
@@ -607,6 +693,8 @@ public class CodebookManager {
 				}
 			} else if(v.choicesSource != null) {
 				valc.addElement(small(localisation.getString("cbk_choices_from") + ": " + v.choicesSource));
+			} else if(v.format != null) {
+				valc.addElement(new Paragraph(PdfFonts.getPhrase(v.format, false, SMALL_SIZE)));
 			}
 			if("select_multiple".equals(v.type)) {
 				valc.addElement(small(localisation.getString("cbk_multiple")));
@@ -614,9 +702,7 @@ public class CodebookManager {
 			t.addCell(valc);
 
 			// Rules
-			PdfPCell rc = new PdfPCell();
-			rc.setBorderColor(BaseColor.LIGHT_GRAY);
-			rc.setPadding(4);
+			PdfPCell rc = emptyCell();
 			addRule(rc, "cbk_required", v.required);
 			addRule(rc, "cbk_relevance", v.relevance);
 			addRule(rc, "cbk_constraint", v.constraint);
@@ -683,10 +769,22 @@ public class CodebookManager {
 	}
 
 	private PdfPCell cell(String text, boolean bold) {
+		PdfPCell c = emptyCell();
+		c.addElement(new Paragraph(PdfFonts.getPhrase(text == null ? "" : text, bold, FONT_SIZE)));
+		return c;
+	}
+
+	/*
+	 * A cell for a variable row.  The ascender and descender are used so that text sits at the
+	 * top of the cell rather than a full line below it.
+	 */
+	private PdfPCell emptyCell() {
 		PdfPCell c = new PdfPCell();
 		c.setBorderColor(BaseColor.LIGHT_GRAY);
-		c.setPadding(4);
-		c.addElement(new Paragraph(PdfFonts.getPhrase(text == null ? "" : text, bold, FONT_SIZE)));
+		c.setPadding(3);
+		c.setPaddingBottom(4);
+		c.setUseAscender(true);
+		c.setUseDescender(true);
 		return c;
 	}
 
@@ -733,7 +831,7 @@ public class CodebookManager {
 	 * Column names are fixed, not translated, so that the file can be read by programs
 	 */
 
-	private static final String [] VAR_COLS = {"number", "form", "group", "name", "type", "list_name", "label", "hint",
+	private static final String [] VAR_COLS = {"number", "form", "group", "name", "type", "list_name", "format", "hidden", "label", "hint",
 			"required", "relevant", "constraint", "constraint_message", "calculation", "default", "read_only",
 			"choice_filter", "appearance", "parameters", "pii", "choices_source"};
 
@@ -830,7 +928,7 @@ public class CodebookManager {
 
 	private int addVariableRow(Sheet sheet, int r, String form, CodebookVariable v) {
 		Row row = sheet.createRow(r);
-		String [] values = {null, form, v.group, v.name, v.type, v.listName, v.label, v.hint,
+		String [] values = {null, form, v.group, v.name, v.type, v.listName, v.format, v.hidden ? "yes" : "no", v.label, v.hint,
 				v.required, v.relevance, v.constraint, v.constraintMessage, v.calculation, v.defaultValue, v.readOnly,
 				v.choiceFilter, v.appearance, v.parameters, v.pii, v.choicesSource};
 		row.createCell(0).setCellValue(v.number);

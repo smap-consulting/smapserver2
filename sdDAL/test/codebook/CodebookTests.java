@@ -51,8 +51,15 @@ public class CodebookTests {
 		check("language", "English", cb.language);
 		check("languages", "[English, Arabic]", cb.languages.toString());
 		check("forms", 2, cb.forms.size());
-		check("meta", 1, cb.meta.size());
+		check("meta", 3, cb.meta.size());
 		check("meta name", "start", cb.meta.get(0).name);
+		check("meta format", "Date and time the form was opened", cb.meta.get(0).format);
+		check("meta hidden", true, cb.meta.get(0).hidden);
+		check("meta label same as type dropped", null, cb.meta.get(0).label);
+		check("instance id", "instanceID", cb.meta.get(1).name);
+		check("instance id format", "Unique identifier of the submission", cb.meta.get(1).format);
+		check("instance name", "instanceName", cb.meta.get(2).name);
+		check("instance name calculation", "concat(${name})", cb.meta.get(2).calculation);
 
 		CodebookForm main = cb.forms.get(0);
 		check("main names", "[name, age, gender, crops, animals, village, bmi, total]", names(main));
@@ -62,10 +69,13 @@ public class CodebookTests {
 		check("script text kept as text", "Use <script> as written", name.hint);
 		check("group", "Household / Head", name.group);
 		check("type text", "text", name.type);
+		check("format text", "Text", name.format);
+		check("shown", false, name.hidden);
 		check("required yes", "yes", name.required);
 
 		CodebookVariable age = find(main, "age");
 		check("integer", "integer", age.type);
+		check("format integer", "Whole number", age.format);
 		check("relevance", "${name} != ''", age.relevance);
 		check("constraint", ". < 120", age.constraint);
 		check("constraint msg", "Too old", age.constraintMessage);
@@ -92,11 +102,14 @@ public class CodebookTests {
 
 		CodebookVariable bmi = find(main, "bmi");
 		check("calculate", "calculate", bmi.type);
+		check("calculate hidden", true, bmi.hidden);
+		check("calculate format", "Calculated in the form", bmi.format);
 		check("calculation", "${age} * 2", bmi.calculation);
 		check("no group", null, bmi.group);
 
 		CodebookVariable total = find(main, "total");
 		check("server calc", "server_calculate", total.type);
+		check("server calc hidden", true, total.hidden);
 		check("server calc conditions", "${age} > 60 → old; ${age} <= 60 → young", total.calculation);
 
 		CodebookForm members = cb.forms.get(1);
@@ -106,9 +119,9 @@ public class CodebookTests {
 		check("repeat label", "Members", members.repeatLabel);
 		check("repeat count", "${count}", members.repeatCount);
 
-		check("numbers", 10, cb.variableCount);
-		check("first form number", 2, main.variables.get(0).number);
-		check("repeat number", 10, members.variables.get(0).number);
+		check("numbers", 12, cb.variableCount);
+		check("first form number", 4, main.variables.get(0).number);
+		check("repeat number", 12, members.variables.get(0).number);
 	}
 
 	static void languages(CodebookManager cm, Survey s) {
@@ -136,6 +149,9 @@ public class CodebookTests {
 		checkTrue("pdf title", text.contains("Codebook"));
 		checkTrue("pdf variable", text.contains("member_name"));
 		checkTrue("pdf choice", text.contains("f = Female"));
+		checkTrue("pdf format", text.contains("Whole number"));
+		checkTrue("pdf hidden", text.contains("Not shown to the user"));
+		checkTrue("pdf instance id", text.contains("instanceID"));
 		checkTrue("pdf repeat", text.contains("Repeat"));
 		checkTrue("pdf outline", r.getCatalog().get(com.itextpdf.text.pdf.PdfName.OUTLINES) != null);
 		r.close();
@@ -158,10 +174,12 @@ public class CodebookTests {
 			check("sheets", "survey,variables,choices",
 					wb.getSheetName(0) + "," + wb.getSheetName(1) + "," + wb.getSheetName(2));
 			Sheet v = wb.getSheet("variables");
-			check("variable rows", 11, v.getPhysicalNumberOfRows());
+			check("variable rows", 13, v.getPhysicalNumberOfRows());
+			check("format header", "format", v.getRow(0).getCell(6).getStringCellValue());
+			check("hidden value", "yes", v.getRow(1).getCell(7).getStringCellValue());
 			check("header", "name", v.getRow(0).getCell(3).getStringCellValue());
 			check("meta form", "meta", v.getRow(1).getCell(1).getStringCellValue());
-			check("last row form", "members", v.getRow(10).getCell(1).getStringCellValue());
+			check("last row form", "members", v.getRow(12).getCell(1).getStringCellValue());
 			Sheet c = wb.getSheet("choices");
 			check("choice rows", 3, c.getPhysicalNumberOfRows());
 			check("choice value", "m", c.getRow(1).getCell(1).getStringCellValue());
@@ -179,6 +197,7 @@ public class CodebookTests {
 		s.surveyData.version = 3;
 		s.surveyData.projectName = "Test";
 		s.surveyData.def_lang = "English";
+		s.surveyData.instanceNameDefn = "concat(${name})";
 		s.surveyData.languages.add(new Language(1, "English", "en", false));
 		s.surveyData.languages.add(new Language(2, "Arabic", "ar", true));
 		Language deleted = new Language(3, "Old", "xx", false);
