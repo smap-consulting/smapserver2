@@ -1,27 +1,36 @@
 package org.smap.sdal.managers;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.ResourceBundle;
 import java.util.TimeZone;
 import java.util.logging.Logger;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import javax.xml.XMLConstants;
+import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamWriter;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.stream.StreamResult;
+import javax.xml.transform.stream.StreamSource;
+
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.HtmlSanitise;
 import org.smap.sdal.Utilities.PdfFonts;
 import org.smap.sdal.model.Codebook;
 import org.smap.sdal.model.CodebookChoice;
+import org.smap.sdal.model.CodebookExportFile;
+import org.smap.sdal.model.CodebookExportVariable;
 import org.smap.sdal.model.CodebookForm;
 import org.smap.sdal.model.CodebookVariable;
 import org.smap.sdal.model.Condition;
@@ -33,8 +42,11 @@ import org.smap.sdal.model.Option;
 import org.smap.sdal.model.OptionList;
 import org.smap.sdal.model.Question;
 import org.smap.sdal.model.SetValue;
+import org.smap.sdal.model.TableColumn;
 import org.smap.sdal.model.Survey;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.itextpdf.text.BaseColor;
 import com.itextpdf.text.Chunk;
 import com.itextpdf.text.Document;
@@ -106,9 +118,14 @@ public class CodebookManager {
 			throw new Exception(localisation.getString("mf_nf"));
 		}
 
+		Date now = new Date();
 		SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm z");
 		df.setTimeZone(TimeZone.getTimeZone(tz));
-		return build(survey, language, user, df.format(new Date()));
+		Codebook cb = build(survey, language, user, df.format(now));
+		SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX");
+		iso.setTimeZone(TimeZone.getTimeZone(tz));
+		cb.generatedIso = iso.format(now);
+		return cb;
 	}
 
 	/*
@@ -160,6 +177,7 @@ public class CodebookManager {
 					}
 					v.format = getFormat(v.type);
 					v.hidden = true;
+					v.columnName = mi.columnName;
 					cb.meta.add(v);
 				}
 			}
@@ -203,6 +221,9 @@ public class CodebookManager {
 
 		CodebookForm cf = new CodebookForm();
 		cf.name = form.name;
+		cf.formId = form.id;
+		cf.parentFormId = form.parentform;
+		cf.tableName = form.tableName;
 		if(parent != null && repeat != null) {
 			cf.parentForm = parent.name;
 			cf.repeatName = repeat.name;
@@ -289,6 +310,8 @@ public class CodebookManager {
 		v.label = label.text;
 		v.hint = label.hint;
 		v.type = getType(q);
+		v.columnName = q.columnName;
+		v.compressed = q.compressed;
 		if(q.isSelect()) {
 			v.listName = q.list_name;
 		}
@@ -460,7 +483,9 @@ public class CodebookManager {
 				if(text == null || text.length() == 0) {
 					text = plain(o.defLabel);
 				}
-				choices.add(new CodebookChoice(o.value, text));
+				CodebookChoice choice = new CodebookChoice(o.value, text);
+				choice.columnName = (o.columnName != null) ? o.columnName : o.value;
+				choices.add(choice);
 			}
 		}
 		return choices;
@@ -827,114 +852,516 @@ public class CodebookManager {
 
 	/*
 	 * ----------------------------------------------------------------------------------------
-	 * XLSX data dictionary
-	 * Column names are fixed, not translated, so that the file can be read by programs
+	 * Standard exports: DDI Codebook 2.5 and Frictionless Data Package
+	 * These describe the files written by the csv data export, so variables are named as the
+	 * export names its columns.  The columns come from the same function that the export uses.
 	 */
 
-	private static final String [] VAR_COLS = {"number", "form", "group", "name", "type", "list_name", "format", "hidden", "label", "hint",
-			"required", "relevant", "constraint", "constraint_message", "calculation", "default", "read_only",
-			"choice_filter", "appearance", "parameters", "pii", "choices_source"};
+	public static final String DDI = "ddi";
+	public static final String DATA_PACKAGE = "datapackage";
 
-	public void writeXlsx(Codebook cb, OutputStream os) throws Exception {
+	/*
+	 * Get the codebook and the data files it describes
+	 */
+	public ArrayList<CodebookExportFile> getExportFiles(Connection sd, Connection cResults, Codebook cb,
+			String user, boolean superUser) throws Exception {
 
-		try (Workbook wb = new XSSFWorkbook()) {
-			CellStyle header = wb.createCellStyle();
-			org.apache.poi.ss.usermodel.Font bold = wb.createFont();
-			bold.setBold(true);
-			header.setFont(bold);
+		HashMap<Integer, ArrayList<TableColumn>> columns = new HashMap<> ();
+		boolean first = true;
+		for(CodebookForm f : cb.forms) {
+			ArrayList<TableColumn> cols = GeneralUtilityMethods.getColumnsInForm(
+					sd,
+					cResults,
+					localisation,
+					cb.language == null ? "none" : cb.language,
+					cb.surveyId,
+					cb.surveyIdent,
+					user,
+					null,				// roles are applied for the user
+					f.parentFormId,
+					f.formId,
+					f.tableName,
+					true,				// read only columns, they can be exported
+					false,				// parent key, not in the export
+					false,				// bad
+					false,				// instance id, not in the export
+					first,				// the main form has the meta data
+					first,
+					first,
+					first,
+					first,
+					false,				// survey duration
+					first,				// case management
+					superUser,
+					false,				// hxl
+					false,				// audit
+					tz,
+					false,				// mgmt
+					false,				// accuracy and altitude
+					true);				// server calculations
+			columns.put(f.formId, cols);
+			first = false;
+		}
+		return buildExportFiles(cb, columns);
+	}
+
+	/*
+	 * Describe each column of the exported files, using the questions in the codebook
+	 */
+	public ArrayList<CodebookExportFile> buildExportFiles(Codebook cb, HashMap<Integer, ArrayList<TableColumn>> columns) {
+
+		ArrayList<CodebookExportFile> files = new ArrayList<> ();
+		for(CodebookForm f : cb.forms) {
+			CodebookExportFile ef = new CodebookExportFile();
+			ef.formName = f.name;
+			ef.fileName = (f.tableName == null ? f.name : f.tableName) + ".csv";
+			ef.parentForm = f.parentForm;
+			ef.repeatLabel = f.repeatLabel;
+			files.add(ef);
 
 			/*
-			 * Survey details
+			 * The questions in the order they appear, preloads first in the main form
 			 */
-			Sheet survey = wb.createSheet("survey");
-			int r = 0;
-			r = kv(survey, r, header, "survey", cb.surveyName);
-			r = kv(survey, r, header, "ident", cb.surveyIdent);
-			r = kv(survey, r, header, "version", String.valueOf(cb.version));
-			r = kv(survey, r, header, "project", cb.project);
-			r = kv(survey, r, header, "language", cb.language);
-			r = kv(survey, r, header, "languages", String.join(", ", cb.languages));
-			r = kv(survey, r, header, "variables", String.valueOf(cb.variableCount));
-			r = kv(survey, r, header, "generated", cb.generated);
-			r = kv(survey, r, header, "generated_by", cb.generatedBy);
-			r = kv(survey, r, header, "missing_values", localisation.getString("cbk_missing"));
-			survey.setColumnWidth(0, 18 * 256);
-			survey.setColumnWidth(1, 80 * 256);
-
-			/*
-			 * Variables
-			 */
-			Sheet vars = wb.createSheet("variables");
-			r = 0;
-			Row h = vars.createRow(r++);
-			for(int i = 0; i < VAR_COLS.length; i++) {
-				Cell c = h.createCell(i);
-				c.setCellValue(VAR_COLS[i]);
-				c.setCellStyle(header);
-			}
-			for(CodebookVariable v : cb.meta) {
-				r = addVariableRow(vars, r, "meta", v);
-			}
-			for(CodebookForm f : cb.forms) {
-				for(CodebookVariable v : f.variables) {
-					r = addVariableRow(vars, r, f.name, v);
-				}
-			}
-			vars.createFreezePane(0, 1);
-			vars.setAutoFilter(new CellRangeAddress(0, Math.max(0, r - 1), 0, VAR_COLS.length - 1));
-
-			/*
-			 * Choices, once for each list
-			 */
-			Sheet choices = wb.createSheet("choices");
-			r = 0;
-			h = choices.createRow(r++);
-			String [] cCols = {"list_name", "value", "label", "order"};
-			for(int i = 0; i < cCols.length; i++) {
-				Cell c = h.createCell(i);
-				c.setCellValue(cCols[i]);
-				c.setCellStyle(header);
-			}
-			HashSet<String> done = new HashSet<> ();
-			for(CodebookForm f : cb.forms) {
-				for(CodebookVariable v : f.variables) {
-					if(v.choices != null && v.listName != null && !done.contains(v.listName)) {
-						done.add(v.listName);
-						int order = 1;
-						for(CodebookChoice ch : v.choices) {
-							Row row = choices.createRow(r++);
-							row.createCell(0).setCellValue(v.listName);
-							row.createCell(1).setCellValue(ch.value == null ? "" : ch.value);
-							row.createCell(2).setCellValue(ch.label == null ? "" : ch.label);
-							row.createCell(3).setCellValue(order++);
-						}
+			ArrayList<CodebookVariable> ordered = new ArrayList<> ();
+			if(f.parentForm == null) {
+				for(CodebookVariable v : cb.meta) {
+					if(v.columnName != null) {		// instanceID and instanceName are server columns
+						ordered.add(v);
 					}
 				}
 			}
-			choices.createFreezePane(0, 1);
+			ordered.addAll(f.variables);
+			HashMap<String, CodebookVariable> questions = new HashMap<> ();
+			for(CodebookVariable v : ordered) {
+				questions.put(v.name, v);
+			}
 
-			wb.write(os);
+			/*
+			 * Group the export's columns by the question they hold data for
+			 */
+			ArrayList<TableColumn> cols = columns.get(f.formId);
+			HashMap<String, ArrayList<TableColumn>> byQuestion = new HashMap<> ();
+			if(cols != null) {
+				for(TableColumn tc : cols) {
+					CodebookVariable q = (tc.question_name == null) ? null : questions.get(tc.question_name);
+					if(q == null) {
+						ef.variables.add(systemVariable(tc));		// Server columns come first, as in the export
+					} else {
+						byQuestion.computeIfAbsent(q.name, k -> new ArrayList<> ()).add(tc);
+					}
+				}
+			}
+
+			/*
+			 * Each question, with the columns the export has for it.  A question that has
+			 * no data yet has no column, so name it as the export will
+			 */
+			for(CodebookVariable q : ordered) {
+				ArrayList<TableColumn> qCols = byQuestion.get(q.name);
+				if(qCols != null) {
+					for(TableColumn tc : qCols) {
+						String smapType = tc.type == null ? "" : tc.type;
+						if(smapType.equals("geopoint")) {
+							// The csv export splits a point into latitude and longitude
+							ef.variables.add(coordinate(q, "lat", "cbk_lat"));
+							ef.variables.add(coordinate(q, "lon", "cbk_lon"));
+						} else if(smapType.equals("select") && !tc.compressed && tc.column_name.contains("__")) {
+							ef.variables.add(choiceColumn(q, tc));
+						} else {
+							ef.variables.add(questionVariable(q, tc.column_name));
+						}
+					}
+				} else if(q.columnName != null) {
+					if("geopoint".equals(q.type)) {
+						ef.variables.add(coordinate(q, "lat", "cbk_lat"));
+						ef.variables.add(coordinate(q, "lon", "cbk_lon"));
+					} else if("select_multiple".equals(q.type) && !q.compressed && q.choices != null && !q.choices.isEmpty()) {
+						for(CodebookChoice c : q.choices) {
+							TableColumn tc = new TableColumn();
+							tc.column_name = q.columnName + "__" + c.columnName;
+							tc.option_name = c.label;
+							ef.variables.add(choiceColumn(q, tc));
+						}
+					} else {
+						ef.variables.add(questionVariable(q, q.columnName));
+					}
+				}
+			}
+		}
+		return files;
+	}
+
+	private CodebookExportVariable questionVariable(CodebookVariable q, String name) {
+		CodebookExportVariable v = new CodebookExportVariable();
+		v.name = name;
+		v.questionName = q.name;
+		v.label = (q.label != null) ? q.label : q.name;
+		v.questionText = q.hidden ? null : q.label;
+		v.hint = q.hint;
+		v.type = q.type;
+		v.dataType = getDataType(q.type);
+		v.format = q.format;
+		v.universe = q.relevance;
+		v.derivation = q.calculation;
+		v.pii = q.pii;
+		v.required = "yes".equals(q.required) && q.relevance == null;
+		v.notes = q.constraint == null ? null
+				: localisation.getString("cbk_constraint") + ": " + q.constraint
+					+ (q.constraintMessage == null ? "" : " (" + q.constraintMessage + ")");
+
+		if(q.choices != null) {
+			v.categories = q.choices;
+			// Only a select one with a list in the survey is limited to these values
+			v.closedCategories = "select_one".equals(q.type) && !q.choices.isEmpty();
+		}
+		if("select_multiple".equals(q.type) || "rank".equals(q.type)) {
+			v.format = localisation.getString("cbk_f_space_separated");
+		}
+		return v;
+	}
+
+	/*
+	 * A column for one choice of a select multiple question that is not compressed
+	 */
+	private CodebookExportVariable choiceColumn(CodebookVariable q, TableColumn tc) {
+		String value = tc.column_name.substring(tc.column_name.lastIndexOf("__") + 2);
+		String choiceLabel = tc.option_name;
+		if(q.choices != null) {
+			for(CodebookChoice c : q.choices) {
+				if(value.equals(c.value) || value.equals(c.columnName)) {
+					choiceLabel = c.label;
+				}
+			}
+		}
+		CodebookExportVariable v = questionVariable(q, tc.column_name);
+		v.label = v.label + " - " + (choiceLabel == null ? value : choiceLabel);
+		v.dataType = "integer";
+		v.format = localisation.getString("cbk_f_choice_column");
+		v.categories = new ArrayList<> ();
+		v.categories.add(new CodebookChoice("0", localisation.getString("cbk_not_selected")));
+		v.categories.add(new CodebookChoice("1", localisation.getString("cbk_selected")));
+		v.closedCategories = true;
+		v.required = false;
+		return v;
+	}
+
+	private CodebookExportVariable coordinate(CodebookVariable q, String name, String key) {
+		CodebookExportVariable v = questionVariable(q, name);
+		v.label = v.label + " (" + localisation.getString(key) + ")";
+		v.dataType = "number";
+		v.format = localisation.getString(key);
+		return v;
+	}
+
+	/*
+	 * A column added by the server, such as the time of upload
+	 */
+	private CodebookExportVariable systemVariable(TableColumn tc) {
+		CodebookExportVariable v = new CodebookExportVariable();
+		v.name = tc.column_name;
+		v.label = (tc.humanName != null && tc.humanName.trim().length() > 0) ? tc.humanName
+				: (tc.displayName != null ? tc.displayName : tc.column_name);
+		v.type = (tc.type == null || tc.type.length() == 0) ? "text" : tc.type;
+		v.dataType = getDataType(v.type);
+		v.format = getFormat(v.type);
+		v.notes = localisation.getString("cbk_system_column");
+		return v;
+	}
+
+	/*
+	 * The type of a value as a Frictionless Table Schema type
+	 */
+	private String getDataType(String type) {
+		if(type == null) {
+			return "string";
+		}
+		switch(type) {
+			case "integer":
+			case "int": return "integer";
+			case "decimal":
+			case "range": return "number";
+			case "date":
+			case "today": return "date";
+			case "dateTime":
+			case "start":
+			case "end": return "datetime";
+			case "time": return "time";
+			case "boolean": return "boolean";
+			default: return "string";
 		}
 	}
 
-	private int kv(Sheet sheet, int r, CellStyle header, String key, String value) {
-		Row row = sheet.createRow(r);
-		Cell k = row.createCell(0);
-		k.setCellValue(key);
-		k.setCellStyle(header);
-		row.createCell(1).setCellValue(value == null ? "" : value);
-		return r + 1;
+	/*
+	 * DDI Codebook 2.5
+	 * Element order follows the schema, which requires it
+	 */
+	public void writeDdi(Codebook cb, ArrayList<CodebookExportFile> files, OutputStream os) throws Exception {
+
+		final String NS = "ddi:codebook:2_5";
+		ByteArrayOutputStream raw = new ByteArrayOutputStream();
+		XMLStreamWriter w = XMLOutputFactory.newInstance().createXMLStreamWriter(raw, "UTF-8");
+		w.writeStartDocument("UTF-8", "1.0");
+		w.setDefaultNamespace(NS);
+		w.writeStartElement(NS, "codeBook");
+		w.writeDefaultNamespace(NS);
+		w.writeNamespace("xsi", "http://www.w3.org/2001/XMLSchema-instance");
+		w.writeAttribute("http://www.w3.org/2001/XMLSchema-instance", "schemaLocation",
+				"ddi:codebook:2_5 http://www.ddialliance.org/Specification/DDI-Codebook/2.5/XMLSchema/codebook.xsd");
+		w.writeAttribute("version", "2.5");
+
+		// Document description
+		w.writeStartElement(NS, "docDscr");
+		w.writeStartElement(NS, "citation");
+		w.writeStartElement(NS, "titlStmt");
+		element(w, NS, "titl", localisation.getString("cbk_title") + ": " + cb.surveyName);
+		w.writeEndElement();
+		w.writeStartElement(NS, "prodStmt");
+		w.writeStartElement(NS, "prodDate");
+		if(cb.generatedIso != null) {
+			w.writeAttribute("date", cb.generatedIso);
+		}
+		w.writeCharacters(cb.generated == null ? "" : cb.generated);
+		w.writeEndElement();
+		element(w, NS, "software", "Smap");
+		w.writeEndElement();
+		w.writeEndElement();	// citation
+		w.writeEndElement();	// docDscr
+
+		// Study description
+		w.writeStartElement(NS, "stdyDscr");
+		w.writeStartElement(NS, "citation");
+		w.writeStartElement(NS, "titlStmt");
+		element(w, NS, "titl", cb.surveyName);
+		element(w, NS, "IDNo", cb.surveyIdent);
+		w.writeEndElement();
+		w.writeStartElement(NS, "verStmt");
+		element(w, NS, "version", String.valueOf(cb.version));
+		w.writeEndElement();
+		w.writeEndElement();	// citation
+		w.writeStartElement(NS, "dataAccs");
+		w.writeStartElement(NS, "notes");
+		w.writeCharacters(localisation.getString("cbk_missing"));
+		w.writeEndElement();
+		w.writeEndElement();	// dataAccs
+		w.writeEndElement();	// stdyDscr
+
+		// Files
+		int fileIdx = 0;
+		for(CodebookExportFile f : files) {
+			fileIdx++;
+			w.writeStartElement(NS, "fileDscr");
+			w.writeAttribute("ID", "F" + fileIdx);
+			w.writeStartElement(NS, "fileTxt");
+			element(w, NS, "fileName", f.fileName);
+			element(w, NS, "fileCont", fileContent(f));
+			w.writeStartElement(NS, "dimensns");
+			element(w, NS, "varQnty", String.valueOf(f.variables.size()));
+			w.writeEndElement();
+			element(w, NS, "fileType", "text/csv");
+			w.writeEndElement();	// fileTxt
+			w.writeEndElement();	// fileDscr
+		}
+
+		// Variables
+		w.writeStartElement(NS, "dataDscr");
+		fileIdx = 0;
+		int varIdx = 0;
+		for(CodebookExportFile f : files) {
+			fileIdx++;
+			for(CodebookExportVariable v : f.variables) {
+				varIdx++;
+				w.writeStartElement(NS, "var");
+				w.writeAttribute("ID", "V" + varIdx);
+				w.writeAttribute("name", v.name);
+				w.writeAttribute("files", "F" + fileIdx);
+				if(v.categories != null || "string".equals(v.dataType)) {
+					w.writeAttribute("intrvl", "discrete");
+				} else if("integer".equals(v.dataType) || "number".equals(v.dataType)) {
+					w.writeAttribute("intrvl", "contin");
+				}
+				element(w, NS, "labl", v.label);
+				if(v.pii != null) {
+					element(w, NS, "security", localisation.getString("cbk_pii") + ": " + v.pii);
+				}
+				if(v.questionText != null || v.hint != null) {
+					w.writeStartElement(NS, "qstn");
+					if(v.questionText != null) {
+						element(w, NS, "qstnLit", v.questionText);
+					}
+					if(v.hint != null) {
+						element(w, NS, "ivuInstr", v.hint);
+					}
+					w.writeEndElement();
+				}
+				if(v.universe != null) {
+					element(w, NS, "universe", v.universe);
+				}
+				if(v.format != null) {
+					element(w, NS, "txt", v.format);
+				}
+				if(v.categories != null) {
+					for(CodebookChoice c : v.categories) {
+						w.writeStartElement(NS, "catgry");
+						element(w, NS, "catValu", c.value);
+						if(c.label != null) {
+							element(w, NS, "labl", c.label);
+						}
+						w.writeEndElement();
+					}
+				}
+				if(v.derivation != null) {
+					w.writeStartElement(NS, "derivation");
+					element(w, NS, "drvcmd", v.derivation);
+					w.writeEndElement();
+				}
+				w.writeStartElement(NS, "varFormat");
+				w.writeAttribute("type", ("integer".equals(v.dataType) || "number".equals(v.dataType)) ? "numeric" : "character");
+				w.writeAttribute("schema", "other");
+				w.writeAttribute("formatname", v.type == null ? v.dataType : v.type);
+				w.writeEndElement();
+				if(v.notes != null) {
+					element(w, NS, "notes", v.notes);
+				}
+				w.writeEndElement();	// var
+			}
+		}
+		w.writeEndElement();	// dataDscr
+
+		w.writeEndElement();	// codeBook
+		w.writeEndDocument();
+		w.flush();
+		w.close();
+
+		// Indent so that people can read it
+		TransformerFactory tf = TransformerFactory.newInstance();
+		tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+		tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+		Transformer t = tf.newTransformer();
+		t.setOutputProperty(OutputKeys.INDENT, "yes");
+		t.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+		t.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
+		t.transform(new StreamSource(new ByteArrayInputStream(raw.toByteArray())), new StreamResult(os));
 	}
 
-	private int addVariableRow(Sheet sheet, int r, String form, CodebookVariable v) {
-		Row row = sheet.createRow(r);
-		String [] values = {null, form, v.group, v.name, v.type, v.listName, v.format, v.hidden ? "yes" : "no", v.label, v.hint,
-				v.required, v.relevance, v.constraint, v.constraintMessage, v.calculation, v.defaultValue, v.readOnly,
-				v.choiceFilter, v.appearance, v.parameters, v.pii, v.choicesSource};
-		row.createCell(0).setCellValue(v.number);
-		for(int i = 1; i < values.length; i++) {
-			row.createCell(i).setCellValue(values[i] == null ? "" : values[i]);
+	private void element(XMLStreamWriter w, String ns, String name, String text) throws Exception {
+		w.writeStartElement(ns, name);
+		w.writeCharacters(text == null ? "" : text);
+		w.writeEndElement();
+	}
+
+	private String fileContent(CodebookExportFile f) {
+		if(f.parentForm == null) {
+			return localisation.getString("cbk_form") + ": " + f.formName;
 		}
-		return r + 1;
+		return localisation.getString("cbk_repeat") + ": " + (f.repeatLabel != null ? f.repeatLabel : f.formName)
+				+ ". " + localisation.getString("cbk_repeat_file").replace("%s1", f.parentForm);
+	}
+
+	/*
+	 * Frictionless Data Package with a table schema for each file
+	 */
+	public void writeDataPackage(Codebook cb, ArrayList<CodebookExportFile> files, OutputStream os) throws Exception {
+
+		LinkedHashMap<String, Object> pkg = new LinkedHashMap<> ();
+		pkg.put("name", packageName(cb.surveyIdent));
+		pkg.put("title", cb.surveyName);
+		pkg.put("version", String.valueOf(cb.version));
+		if(cb.generatedIso != null) {
+			pkg.put("created", cb.generatedIso);
+		}
+		pkg.put("description", localisation.getString("cbk_missing"));
+
+		ArrayList<Object> resources = new ArrayList<> ();
+		for(CodebookExportFile f : files) {
+			LinkedHashMap<String, Object> r = new LinkedHashMap<> ();
+			r.put("name", packageName(f.fileName.replace(".csv", "")));
+			r.put("path", f.fileName);
+			r.put("title", fileContent(f));
+			r.put("format", "csv");
+			r.put("mediatype", "text/csv");
+
+			LinkedHashMap<String, Object> schema = new LinkedHashMap<> ();
+			ArrayList<Object> fields = new ArrayList<> ();
+			for(CodebookExportVariable v : f.variables) {
+				LinkedHashMap<String, Object> fd = new LinkedHashMap<> ();
+				fd.put("name", v.name);
+				fd.put("title", v.label);
+				StringBuilder desc = new StringBuilder();
+				appendDesc(desc, v.questionText);
+				appendDesc(desc, v.hint);
+				appendDesc(desc, v.format);
+				if(v.universe != null) {
+					appendDesc(desc, localisation.getString("cbk_relevance") + ": " + v.universe);
+				}
+				if(v.derivation != null) {
+					appendDesc(desc, localisation.getString("cbk_calculation") + ": " + v.derivation);
+				}
+				appendDesc(desc, v.notes);
+				if(v.pii != null) {
+					appendDesc(desc, localisation.getString("cbk_pii") + ": " + v.pii);
+				}
+				if(desc.length() > 0) {
+					fd.put("description", desc.toString());
+				}
+				fd.put("type", v.dataType);
+				if("datetime".equals(v.dataType) || "date".equals(v.dataType) || "time".equals(v.dataType)) {
+					fd.put("format", "any");
+				}
+				LinkedHashMap<String, Object> constraints = new LinkedHashMap<> ();
+				if(v.required) {
+					constraints.put("required", true);
+				}
+				if(v.categories != null && v.closedCategories) {
+					ArrayList<Object> values = new ArrayList<> ();
+					for(CodebookChoice c : v.categories) {
+						values.add("integer".equals(v.dataType) ? (Object) Integer.valueOf(c.value) : c.value);
+					}
+					constraints.put("enum", values);
+				}
+				if(!constraints.isEmpty()) {
+					fd.put("constraints", constraints);
+				}
+				if(v.categories != null && !v.categories.isEmpty()) {
+					ArrayList<Object> cats = new ArrayList<> ();
+					for(CodebookChoice c : v.categories) {
+						LinkedHashMap<String, Object> cat = new LinkedHashMap<> ();
+						cat.put("value", "integer".equals(v.dataType) ? (Object) Integer.valueOf(c.value) : c.value);
+						cat.put("label", c.label == null ? "" : c.label);
+						cats.add(cat);
+					}
+					fd.put("categories", cats);
+				}
+				fields.add(fd);
+			}
+			schema.put("fields", fields);
+			ArrayList<String> missing = new ArrayList<> ();
+			missing.add("");
+			schema.put("missingValues", missing);
+			r.put("schema", schema);
+			resources.add(r);
+		}
+		pkg.put("resources", resources);
+
+		Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+		OutputStreamWriter out = new OutputStreamWriter(os, StandardCharsets.UTF_8);
+		out.write(gson.toJson(pkg));
+		out.flush();
+	}
+
+	private void appendDesc(StringBuilder sb, String text) {
+		if(text != null && text.trim().length() > 0) {
+			if(sb.length() > 0) {
+				sb.append("\n");
+			}
+			sb.append(text);
+		}
+	}
+
+	/*
+	 * Package and resource names are lower case letters, numbers and . - _
+	 */
+	private String packageName(String in) {
+		String n = (in == null ? "codebook" : in).toLowerCase().replaceAll("[^a-z0-9._-]", "_");
+		return n.length() == 0 ? "codebook" : n;
 	}
 }

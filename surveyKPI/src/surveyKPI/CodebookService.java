@@ -44,6 +44,7 @@ import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.managers.CodebookManager;
 import org.smap.sdal.model.Codebook;
+import org.smap.sdal.model.CodebookExportFile;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -52,14 +53,12 @@ import com.google.gson.GsonBuilder;
  * The codebook for a survey, built from the survey definition
  *  json:	the codebook shown on the codebook page
  *  pdf:	the same as a pdf
- *  xlsx:	a data dictionary for programs to read
+ *  export:	DDI Codebook 2.5 or a Frictionless Data Package describing the exported data
  */
 @Path("/codebook/{sId}")
 public class CodebookService extends Application {
 
 	private static Logger log = Logger.getLogger(CodebookService.class.getName());
-
-	private static final String XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 	Authorise a = null;
 
@@ -137,14 +136,19 @@ public class CodebookService extends Application {
 	}
 
 	@GET
-	@Path("/xlsx")
-	public Response getCodebookXlsx(@Context HttpServletRequest request,
+	@Path("/export")
+	public Response getCodebookExport(@Context HttpServletRequest request,
 			@Context HttpServletResponse resp,
 			@PathParam("sId") int sId,
+			@QueryParam("standard") String standard,
 			@QueryParam("language") String language,
 			@QueryParam("tz") String tz) {
 
-		String connectionString = "surveyKPI-Codebook-xlsx";
+		if(!CodebookManager.DDI.equals(standard) && !CodebookManager.DATA_PACKAGE.equals(standard)) {
+			return Response.status(Response.Status.BAD_REQUEST).entity("Unknown standard").build();
+		}
+
+		String connectionString = "surveyKPI-Codebook-export";
 		Connection sd = SDDataSource.getConnection(connectionString);
 		Connection cResults = null;
 		Response response = null;
@@ -152,13 +156,21 @@ public class CodebookService extends Application {
 			authorise(sd, request, sId);
 			cResults = ResultsDataSource.getConnection(connectionString);
 
+			boolean superUser = isSuperUser(sd, request);
 			CodebookManager cm = getManager(sd, request, tz);
 			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
-					isSuperUser(sd, request), GeneralUtilityMethods.getBasePath(request));
+					superUser, GeneralUtilityMethods.getBasePath(request));
+			ArrayList<CodebookExportFile> files = cm.getExportFiles(sd, cResults, cb, request.getRemoteUser(), superUser);
 
-			resp.setContentType(XLSX_TYPE);
-			GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "xlsx"), resp);
-			cm.writeXlsx(cb, resp.getOutputStream());
+			if(CodebookManager.DDI.equals(standard)) {
+				resp.setContentType("application/xml; charset=UTF-8");
+				GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "ddi.xml"), resp);
+				cm.writeDdi(cb, files, resp.getOutputStream());
+			} else {
+				resp.setContentType("application/json; charset=UTF-8");
+				GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "datapackage.json"), resp);
+				cm.writeDataPackage(cb, files, resp.getOutputStream());
+			}
 			response = Response.ok("").build();
 
 		} catch (Exception e) {
@@ -196,7 +208,7 @@ public class CodebookService extends Application {
 	}
 
 	private String getFilename(Codebook cb, String ext) {
-		return GeneralUtilityMethods.convertDisplayNameToDownloadName(cb.surveyName) + "_codebook." + ext;
+		return GeneralUtilityMethods.convertDisplayNameToDownloadName(cb.surveyName) + "_" + (ext.endsWith("pdf") ? "codebook." : "") + ext;
 	}
 
 	/*

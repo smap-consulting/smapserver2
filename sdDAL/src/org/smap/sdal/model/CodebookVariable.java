@@ -28,4 +28,6 @@ public class CodebookVariable {
 	public String pii;				// null, pii or anonymise
 	public String choicesSource;	// Where choices come from when they are not listed
 	public ArrayList<CodebookChoice> choices;
+	public transient String columnName;		// Database column, used to name the columns of exported data
+	public transient boolean compressed;	// A select multiple held in one column
 }

@@ -17,6 +17,7 @@ public class Codebook {
 	public ArrayList<String> languages = new ArrayList<> ();	// All languages in the survey
 	public String generated;							// Time the codebook was created
 	public String generatedBy;
+	public transient String generatedIso;		// Time the codebook was created as ISO 8601, for the standard exports
 	public int variableCount;
 	public ArrayList<CodebookVariable> meta = new ArrayList<> ();	// Preloads such as start time and device
 	public ArrayList<CodebookForm> forms = new ArrayList<> ();

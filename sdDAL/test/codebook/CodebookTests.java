@@ -1,8 +1,6 @@
 import java.io.*;
 import java.util.*;
 
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.smap.sdal.managers.CodebookManager;
 import org.smap.sdal.model.*;
 
@@ -15,7 +13,7 @@ import com.itextpdf.text.pdf.parser.PdfTextExtractor;
  *
  * A survey is made in memory with groups, a repeat, a note, selects with listed, missing and
  * external choices, a calculation, a server calculation, a preload, markup in labels and two
- * languages, one of them Arabic.  The codebook model, pdf and xlsx are checked.
+ * languages, one of them Arabic.  The codebook model, pdf, DDI and Data Package are checked.
  */
 public class CodebookTests {
 
@@ -39,8 +37,8 @@ public class CodebookTests {
 		System.out.println("Pdf");
 		pdf(cm, cb, dir);
 
-		System.out.println("Xlsx");
-		xlsx(cm, cb, dir);
+		System.out.println("Exports");
+		exports(cm, cb, dir);
 
 		System.out.println(failures == 0 ? "PASS" : "FAIL " + failures);
 		System.exit(failures == 0 ? 0 : 1);
@@ -62,7 +60,7 @@ public class CodebookTests {
 		check("instance name calculation", "concat(${name})", cb.meta.get(2).calculation);
 
 		CodebookForm main = cb.forms.get(0);
-		check("main names", "[name, age, gender, crops, animals, village, bmi, total]", names(main));
+		check("main names", "[name, age, gender, crops, animals, village, bmi, loc, total]", names(main));
 
 		CodebookVariable name = find(main, "name");
 		check("markup removed", "Name of head", name.label);
@@ -119,9 +117,9 @@ public class CodebookTests {
 		check("repeat label", "Members", members.repeatLabel);
 		check("repeat count", "${count}", members.repeatCount);
 
-		check("numbers", 12, cb.variableCount);
+		check("numbers", 13, cb.variableCount);
 		check("first form number", 4, main.variables.get(0).number);
-		check("repeat number", 12, members.variables.get(0).number);
+		check("repeat number", 13, members.variables.get(0).number);
 	}
 
 	static void languages(CodebookManager cm, Survey s) {
@@ -165,25 +163,138 @@ public class CodebookTests {
 		System.out.println("  written " + f + " and " + fa);
 	}
 
-	static void xlsx(CodebookManager cm, Codebook cb, File dir) throws Exception {
-		File f = new File(dir, "codebook.xlsx");
-		try (OutputStream os = new FileOutputStream(f)) {
-			cm.writeXlsx(cb, os);
+	static void exports(CodebookManager cm, Codebook cb, File dir) throws Exception {
+
+		// The columns that the csv export would write for each form
+		HashMap<Integer, ArrayList<TableColumn>> cols = new HashMap<> ();
+		ArrayList<TableColumn> mainCols = new ArrayList<> ();
+		mainCols.add(col("prikey", null, "int", "prikey"));
+		TableColumn user = col("_user", null, "string", "_user");
+		user.humanName = "User";
+		mainCols.add(user);
+		mainCols.add(col("_start", "start", "dateTime", "_start"));
+		mainCols.add(col("name", "name", "string", "name"));
+		mainCols.add(col("age", "age", "int", "age"));
+		mainCols.add(col("gender", "gender", "select1", "gender"));
+		TableColumn a = col("crops__a", "crops", "select", "crops - Apple");
+		a.option_name = "Apple";
+		mainCols.add(a);
+		TableColumn b = col("crops__b", "crops", "select", "crops - Banana");
+		b.option_name = "Banana";
+		mainCols.add(b);
+		mainCols.add(col("loc", "loc", "geopoint", "loc"));
+		mainCols.add(col("total", "total", "server_calculate", "total"));
+		cols.put(10, mainCols);
+		ArrayList<TableColumn> memberCols = new ArrayList<> ();
+		memberCols.add(col("member_name", "member_name", "string", "member_name"));
+		cols.put(11, memberCols);
+
+		ArrayList<CodebookExportFile> files = cm.buildExportFiles(cb, cols);
+		check("export files", 2, files.size());
+		check("file name", "s1_main.csv", files.get(0).fileName);
+		check("repeat file name", "s1_members.csv", files.get(1).fileName);
+		ArrayList<String> names = new ArrayList<> ();
+		for(CodebookExportVariable v : files.get(0).variables) {
+			names.add(v.name);
 		}
-		try (Workbook wb = new XSSFWorkbook(new FileInputStream(f))) {
-			check("sheets", "survey,variables,choices",
-					wb.getSheetName(0) + "," + wb.getSheetName(1) + "," + wb.getSheetName(2));
-			Sheet v = wb.getSheet("variables");
-			check("variable rows", 13, v.getPhysicalNumberOfRows());
-			check("format header", "format", v.getRow(0).getCell(6).getStringCellValue());
-			check("hidden value", "yes", v.getRow(1).getCell(7).getStringCellValue());
-			check("header", "name", v.getRow(0).getCell(3).getStringCellValue());
-			check("meta form", "meta", v.getRow(1).getCell(1).getStringCellValue());
-			check("last row form", "members", v.getRow(12).getCell(1).getStringCellValue());
-			Sheet c = wb.getSheet("choices");
-			check("choice rows", 3, c.getPhysicalNumberOfRows());
-			check("choice value", "m", c.getRow(1).getCell(1).getStringCellValue());
+		check("export names", "[prikey, _user, _start, name, age, gender, crops__a, crops__b, animals, village, bmi, lat, lon, total]", names.toString());
+
+		CodebookExportVariable prikey = files.get(0).variables.get(0);
+		check("system column", "Added by the server", prikey.notes);
+		check("system label", "User", files.get(0).variables.get(1).label);
+		check("preload described", "Date and time the form was opened", files.get(0).variables.get(2).format);
+		check("required", true, files.get(0).variables.get(3).required);
+		check("integer", "integer", files.get(0).variables.get(4).dataType);
+		CodebookExportVariable gender = files.get(0).variables.get(5);
+		check("closed categories", true, gender.closedCategories);
+		check("gender categories", 2, gender.categories.size());
+		CodebookExportVariable apple = files.get(0).variables.get(6);
+		check("choice column label", "Crops - Apple", apple.label);
+		check("choice column type", "integer", apple.dataType);
+		check("choice column values", "1", apple.categories.get(1).value);
+		CodebookExportVariable lat = files.get(0).variables.get(11);
+		check("latitude label", "Location (Latitude)", lat.label);
+		check("latitude type", "number", lat.dataType);
+		check("server calculation", "${age} > 60 → old; ${age} <= 60 → young", files.get(0).variables.get(13).derivation);
+
+		// A survey with no data yet has no columns, they are named as the export will name them
+		ArrayList<CodebookExportFile> empty = cm.buildExportFiles(cb, new HashMap<> ());
+		ArrayList<String> predicted = new ArrayList<> ();
+		for(CodebookExportVariable v : empty.get(0).variables) {
+			predicted.add(v.name);
 		}
+		check("predicted names", "[_start, name, age, gender, crops, animals, village, bmi, lat, lon, total]", predicted.toString());
+		check("predicted repeat", 1, empty.get(1).variables.size());
+
+		/*
+		 * DDI, valid against the DDI Codebook 2.5 schema
+		 */
+		File ddi = new File(dir, "codebook_ddi.xml");
+		try (OutputStream os = new FileOutputStream(ddi)) {
+			cm.writeDdi(cb, files, os);
+		}
+		String xml = new String(java.nio.file.Files.readAllBytes(ddi.toPath()), "UTF-8");
+		checkTrue("ddi var", xml.contains("name=\"crops__a\""));
+		checkTrue("ddi category", xml.contains("<catValu>f</catValu>"));
+		checkTrue("ddi universe", xml.contains("<universe>${name} != ''</universe>"));
+		checkTrue("ddi escaped", xml.contains("Use &lt;script&gt; as written"));
+		try {
+			javax.xml.validation.SchemaFactory sf = javax.xml.validation.SchemaFactory.newInstance(javax.xml.XMLConstants.W3C_XML_SCHEMA_NS_URI);
+			File schemaDir = new File("test/codebook/ddi-2.5");
+			// The schema imports xml.xsd from the w3c, use the local copy
+			sf.setResourceResolver((type, ns, publicId, systemId, baseURI) -> {
+				if(systemId != null && systemId.startsWith("http") && systemId.endsWith("xml.xsd")) {
+					try {
+						org.w3c.dom.ls.DOMImplementationLS ls = (org.w3c.dom.ls.DOMImplementationLS)
+								org.w3c.dom.bootstrap.DOMImplementationRegistry.newInstance().getDOMImplementation("LS");
+						org.w3c.dom.ls.LSInput in = ls.createLSInput();
+						in.setByteStream(new FileInputStream(new File(schemaDir, "xml.xsd")));
+						in.setSystemId(new File(schemaDir, "xml.xsd").toURI().toString());
+						return in;
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+				}
+				return null;
+			});
+			javax.xml.validation.Schema schema = sf.newSchema(new File(schemaDir, "codebook.xsd"));
+			schema.newValidator().validate(new javax.xml.transform.stream.StreamSource(ddi));
+			check("ddi valid against the 2.5 schema", true, true);
+		} catch (Exception e) {
+			check("ddi valid against the 2.5 schema", "valid", e.getMessage());
+		}
+
+		/*
+		 * Frictionless Data Package
+		 */
+		File dp = new File(dir, "codebook_datapackage.json");
+		try (OutputStream os = new FileOutputStream(dp)) {
+			cm.writeDataPackage(cb, files, os);
+		}
+		com.google.gson.JsonObject pkg = com.google.gson.JsonParser.parseString(
+				new String(java.nio.file.Files.readAllBytes(dp.toPath()), "UTF-8")).getAsJsonObject();
+		check("package name", "s1_1", pkg.get("name").getAsString());
+		com.google.gson.JsonArray res = pkg.getAsJsonArray("resources");
+		check("resources", 2, res.size());
+		check("resource path", "s1_main.csv", res.get(0).getAsJsonObject().get("path").getAsString());
+		com.google.gson.JsonObject schemaJ = res.get(0).getAsJsonObject().getAsJsonObject("schema");
+		check("missing values", "[\"\"]", schemaJ.get("missingValues").toString());
+		com.google.gson.JsonArray fields = schemaJ.getAsJsonArray("fields");
+		check("fields", 14, fields.size());
+		check("required constraint", "true", fields.get(3).getAsJsonObject().getAsJsonObject("constraints").get("required").toString());
+		check("enum", "[\"m\",\"f\"]", fields.get(5).getAsJsonObject().getAsJsonObject("constraints").get("enum").toString());
+		check("choice enum", "[0,1]", fields.get(6).getAsJsonObject().getAsJsonObject("constraints").get("enum").toString());
+		check("datetime", "datetime", fields.get(2).getAsJsonObject().get("type").getAsString());
+		System.out.println("  written " + ddi + " and " + dp);
+	}
+
+	static TableColumn col(String column, String question, String type, String display) {
+		TableColumn c = new TableColumn();
+		c.column_name = column;
+		c.question_name = question;
+		c.type = type;
+		c.displayName = display;
+		return c;
 	}
 
 	/*
@@ -214,6 +325,7 @@ public class CodebookTests {
 
 		Form main = new Form();
 		main.id = 10;
+		main.tableName = "s1_main";
 		main.name = "main";
 		main.parentform = 0;
 		s.surveyData.forms.add(main);
@@ -253,6 +365,7 @@ public class CodebookTests {
 		bmi.visible = false;
 		bmi.calculation = "${age} * 2";
 		main.questions.add(bmi);
+		main.questions.add(q("geopoint", "loc", "Location", null));
 		Question rep = q("begin repeat", "members", "Members", null);
 		rep.id = 99;
 		rep.source = null;
@@ -272,6 +385,7 @@ public class CodebookTests {
 
 		Form members = new Form();
 		members.id = 11;
+		members.tableName = "s1_members";
 		members.name = "members";
 		members.parentform = 10;
 		members.parentQuestion = 99;

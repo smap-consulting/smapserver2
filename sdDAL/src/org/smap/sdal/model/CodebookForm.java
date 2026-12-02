@@ -7,6 +7,9 @@ import java.util.ArrayList;
  */
 public class CodebookForm {
 	public String name;
+	public transient int formId;		// Not sent to the page
+	public transient int parentFormId;
+	public transient String tableName;
 	public String parentForm;		// Name of the parent form, null for the main form
 	public String repeatName;		// Name of the repeat question in the parent form
 	public String repeatLabel;
