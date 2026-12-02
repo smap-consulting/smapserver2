@@ -667,6 +667,18 @@ public class GeneralUtilityMethods {
 	}
 
 	/*
+	 * Convert a display name to the name of a file that is downloaded, not stored
+	 * The same as convertDisplayNameToFileName except that hyphens are kept.  Do not use
+	 * it for stored files, their names have to match those already on disk.
+	 */
+	static public String convertDisplayNameToDownloadName(String name) {
+		String specRegex = "[\\.\\[\\\\^\\$\\|\\?\\*\\+\\(\\)\\]\"\';,:!@#&%/{}<>]";
+		String file_name = name.replaceAll(specRegex, "");
+		file_name = file_name.replaceAll(" ", "_");
+		return file_name;
+	}
+
+	/*
 	 * Add an attachment to a survey
 	 */
 	static public String createAttachments(Logger log, Connection sd, String srcName, File srcPathFile, String basePath, 

@@ -1,0 +1,213 @@
+package surveyKPI;
+
+/*
+This file is part of SMAP.
+
+SMAP is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+SMAP is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
+
+*/
+
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.ResourceBundle;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Application;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+
+import org.smap.sdal.Utilities.Authorise;
+import org.smap.sdal.Utilities.GeneralUtilityMethods;
+import org.smap.sdal.Utilities.ResultsDataSource;
+import org.smap.sdal.Utilities.SDDataSource;
+import org.smap.sdal.managers.CodebookManager;
+import org.smap.sdal.model.Codebook;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
+/*
+ * The codebook for a survey, built from the survey definition
+ *  json:	the codebook shown on the codebook page
+ *  pdf:	the same as a pdf
+ *  xlsx:	a data dictionary for programs to read
+ */
+@Path("/codebook/{sId}")
+public class CodebookService extends Application {
+
+	private static Logger log = Logger.getLogger(CodebookService.class.getName());
+
+	private static final String XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+	Authorise a = null;
+
+	public CodebookService() {
+		// The same access as downloading the survey definition
+		ArrayList<String> authorisations = new ArrayList<String> ();
+		authorisations.add(Authorise.ANALYST);
+		authorisations.add(Authorise.VIEW_DATA);
+		authorisations.add(Authorise.ADMIN);
+		a = new Authorise(authorisations, null);
+	}
+
+	@GET
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response getCodebook(@Context HttpServletRequest request,
+			@PathParam("sId") int sId,
+			@QueryParam("language") String language,
+			@QueryParam("tz") String tz) {
+
+		String connectionString = "surveyKPI-Codebook-json";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		Connection cResults = null;
+		Response response = null;
+		try {
+			authorise(sd, request, sId);
+			cResults = ResultsDataSource.getConnection(connectionString);
+
+			Codebook cb = getManager(sd, request, tz).get(sd, cResults, request.getRemoteUser(), sId, language,
+					isSuperUser(sd, request), GeneralUtilityMethods.getBasePath(request));
+			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
+			response = Response.ok(gson.toJson(cb)).build();
+
+		} catch (Exception e) {
+			response = error(e);
+		} finally {
+			ResultsDataSource.closeConnection(connectionString, cResults);
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	@GET
+	@Path("/pdf")
+	public Response getCodebookPdf(@Context HttpServletRequest request,
+			@Context HttpServletResponse resp,
+			@PathParam("sId") int sId,
+			@QueryParam("language") String language,
+			@QueryParam("landscape") boolean landscape,
+			@QueryParam("tz") String tz) {
+
+		String connectionString = "surveyKPI-Codebook-pdf";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		Connection cResults = null;
+		Response response = null;
+		try {
+			authorise(sd, request, sId);
+			cResults = ResultsDataSource.getConnection(connectionString);
+
+			CodebookManager cm = getManager(sd, request, tz);
+			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
+					isSuperUser(sd, request), GeneralUtilityMethods.getBasePath(request));
+
+			resp.setContentType("application/pdf");
+			GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "pdf"), resp);
+			cm.writePdf(cb, resp.getOutputStream(), landscape);
+			response = Response.ok("").build();
+
+		} catch (Exception e) {
+			response = error(e);
+		} finally {
+			ResultsDataSource.closeConnection(connectionString, cResults);
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	@GET
+	@Path("/xlsx")
+	public Response getCodebookXlsx(@Context HttpServletRequest request,
+			@Context HttpServletResponse resp,
+			@PathParam("sId") int sId,
+			@QueryParam("language") String language,
+			@QueryParam("tz") String tz) {
+
+		String connectionString = "surveyKPI-Codebook-xlsx";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		Connection cResults = null;
+		Response response = null;
+		try {
+			authorise(sd, request, sId);
+			cResults = ResultsDataSource.getConnection(connectionString);
+
+			CodebookManager cm = getManager(sd, request, tz);
+			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
+					isSuperUser(sd, request), GeneralUtilityMethods.getBasePath(request));
+
+			resp.setContentType(XLSX_TYPE);
+			GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "xlsx"), resp);
+			cm.writeXlsx(cb, resp.getOutputStream());
+			response = Response.ok("").build();
+
+		} catch (Exception e) {
+			response = error(e);
+		} finally {
+			ResultsDataSource.closeConnection(connectionString, cResults);
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * Throws an authorisation exception if the user cannot see the survey
+	 */
+	private void authorise(Connection sd, HttpServletRequest request, int sId) throws Exception {
+		a.isAuthorised(sd, request, request.getRemoteUser());
+		a.isValidSurvey(sd, request.getRemoteUser(), sId, false, isSuperUser(sd, request));
+	}
+
+	private boolean isSuperUser(Connection sd, HttpServletRequest request) {
+		try {
+			return GeneralUtilityMethods.isSuperUser(sd, request, request.getRemoteUser());
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private CodebookManager getManager(Connection sd, HttpServletRequest request, String tz) throws Exception {
+		Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
+		ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
+		if(tz == null || !GeneralUtilityMethods.isValidTimezone(sd, tz)) {
+			tz = "UTC";
+		}
+		return new CodebookManager(localisation, tz);
+	}
+
+	private String getFilename(Codebook cb, String ext) {
+		return GeneralUtilityMethods.convertDisplayNameToDownloadName(cb.surveyName) + "_codebook." + ext;
+	}
+
+	/*
+	 * Authorisation exceptions are passed on so that they get their normal response.
+	 * Other errors are logged and reported without echoing any request input.
+	 */
+	private Response error(Exception e) {
+		if(e instanceof WebApplicationException) {
+			throw (WebApplicationException) e;
+		}
+		log.log(Level.SEVERE, e.getMessage(), e);
+		return Response.serverError().entity("Error creating codebook").build();
+	}
+}
