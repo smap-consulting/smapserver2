@@ -1,0 +1,23 @@
+package org.smap.sdal.model;
+
+import java.util.ArrayList;
+
+/*
+ * A codebook, built from a survey definition, that documents each question that holds data
+ */
+public class Codebook {
+	public int surveyId;
+	public String surveyName;
+	public String surveyIdent;
+	public int version;
+	public String project;
+	public String basedOn;
+	public String language;							// The language the labels are in
+	public boolean rtl;
+	public ArrayList<String> languages = new ArrayList<> ();	// All languages in the survey
+	public String generated;							// Time the codebook was created
+	public String generatedBy;
+	public int variableCount;
+	public ArrayList<CodebookVariable> meta = new ArrayList<> ();	// Preloads such as start time and device
+	public ArrayList<CodebookForm> forms = new ArrayList<> ();
+}

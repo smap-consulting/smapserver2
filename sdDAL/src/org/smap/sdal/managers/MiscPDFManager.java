@@ -23,10 +23,9 @@ import org.smap.sdal.model.TaskProperties;
 import com.itextpdf.text.BaseColor;
 import com.itextpdf.text.Document;
 import com.itextpdf.text.Font;
-import com.itextpdf.text.FontFactory;
+import org.smap.sdal.Utilities.PdfFonts;
 import com.itextpdf.text.PageSize;
 import com.itextpdf.text.pdf.AcroFields;
-import com.itextpdf.text.pdf.BaseFont;
 import com.itextpdf.text.pdf.PdfContentByte;
 import com.itextpdf.text.pdf.PdfImportedPage;
 import com.itextpdf.text.pdf.PdfPTable;
@@ -123,26 +122,8 @@ public class MiscPDFManager {
 			String filename;
 			
 			// Get fonts and embed them
-			String os = System.getProperty("os.name");
-			log.fine("Operating System:" + os);
-			
-			if(os.startsWith("Mac")) {
-				FontFactory.register("/Library/Fonts/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/Library/Fonts/Arial Unicode.ttf", "default");
-				FontFactory.register("/Library/Fonts/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/Library/Fonts/NotoSans-Regular.ttf", "notosans");
-			} else if(os.indexOf("nix") >= 0 || os.indexOf("nux") >= 0 || os.indexOf("aix") > 0) {
-				// Linux / Unix
-				FontFactory.register("/usr/share/fonts/truetype/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/usr/share/fonts/truetype/ttf-dejavu/DejaVuSans.ttf", "default");
-				FontFactory.register("/usr/share/fonts/truetype/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSans-Regular.ttf", "notosans");
-			}
-			
-			Symbols = FontFactory.getFont("Symbols", BaseFont.IDENTITY_H, 
-				    BaseFont.EMBEDDED, 12); 
-			defaultFont = FontFactory.getFont("default", BaseFont.IDENTITY_H, 
-				    BaseFont.EMBEDDED, 10); 
+			Symbols = PdfFonts.getFont(PdfFonts.SYMBOLS, 12);
+			defaultFont = PdfFonts.getFont(PdfFonts.DEFAULT, 10);
 			
 			filename = org_name + "_" + year + "_" + month + ".pdf";
 			
@@ -329,25 +310,8 @@ public class MiscPDFManager {
 		try {
 			
 			// Get fonts and embed them
-			String os = System.getProperty("os.name");
-			log.fine("Operating System:" + os);
-			
-			if(os.startsWith("Mac")) {
-				FontFactory.register("/Library/Fonts/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/Library/Fonts/Arial Unicode.ttf", "default");
-				FontFactory.register("/Library/Fonts/NotoNaskhArabic-Regular.ttf", "arabic");
-			} else if(os.indexOf("nix") >= 0 || os.indexOf("nux") >= 0 || os.indexOf("aix") > 0) {
-				// Linux / Unix
-				FontFactory.register("/usr/share/fonts/truetype/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/usr/share/fonts/truetype/ttf-dejavu/DejaVuSans.ttf", "default");
-				FontFactory.register("/usr/share/fonts/truetype/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSans-Regular.ttf", "notosans");
-			}
-			
-			Symbols = FontFactory.getFont("Symbols", BaseFont.IDENTITY_H, 
-				    BaseFont.EMBEDDED, 12); 
-			defaultFont = FontFactory.getFont("default", BaseFont.IDENTITY_H, 
-				    BaseFont.EMBEDDED, 10); 
+			Symbols = PdfFonts.getFont(PdfFonts.SYMBOLS, 12);
+			defaultFont = PdfFonts.getFont(PdfFonts.DEFAULT, 10);
 			
 			/*
 			 * Get the tasks for this task group

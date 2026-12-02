@@ -57,7 +57,7 @@ import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.Element;
 import com.itextpdf.text.Font;
-import com.itextpdf.text.FontFactory;
+import org.smap.sdal.Utilities.PdfFonts;
 import com.itextpdf.text.Image;
 import com.itextpdf.text.List;
 import com.itextpdf.text.ListItem;
@@ -66,7 +66,6 @@ import com.itextpdf.text.Paragraph;
 import com.itextpdf.text.Rectangle;
 import com.itextpdf.text.pdf.AcroFields;
 import com.itextpdf.text.pdf.BarcodeQRCode;
-import com.itextpdf.text.pdf.BaseFont;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfReader;
@@ -232,49 +231,15 @@ public class PDFSurveyManager {
 		try {
 
 			// Get fonts and embed them
-			String os = System.getProperty("os.name");
-			log.fine("Operating System:" + os);
-
-			if(os.startsWith("Mac")) {
-				FontFactory.register("/Library/Fonts/fontawesome-webfont.ttf", "Symbols");
-				//FontFactory.register("/Library/Fonts/Arial Unicode.ttf", "default");
-				FontFactory.register("/Library/Fonts/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/Library/Fonts/NotoSans-Regular.ttf", "notosans");
-				FontFactory.register("/Library/Fonts/NotoSans-Bold.ttf", "notosansbold");
-				FontFactory.register("/Library/Fonts/NotoSansBengali-Regular.ttf", "bengali");
-				FontFactory.register("/Library/Fonts/NotoSansBengali-Bold.ttf", "bengalibold");
-				FontFactory.register("/Library/Fonts/NotoSansDevanagari-Light.ttf", "devanagari");
-				FontFactory.register("/Library/Fonts/NotoSansDevanagari-Bold.ttf", "devanagaribold");
-			} else if(os.indexOf("nix") >= 0 || os.indexOf("nux") >= 0 || os.indexOf("aix") > 0) {
-				// Linux / Unix
-				FontFactory.register("/usr/share/fonts/truetype/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/usr/share/fonts/truetype/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSans-Regular.ttf", "notosans");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSans-Bold.ttf", "notosansbold");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSansBengali-Regular.ttf", "bengali");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSansBengali-Bold.ttf", "bengalibold");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSansDevanagari-Light.ttf", "devanagari");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSansDevanagari-Bold.ttf", "devanagaribold");
-			}
-
-			Symbols = FontFactory.getFont("Symbols", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 12); 
-			defaultFontLink = FontFactory.getFont("Symbols", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 12); 
-			defaultFont = FontFactory.getFont("notosans", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
-			defaultFontBold = FontFactory.getFont("notosansbold", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
-			arabicFont = FontFactory.getFont("arabic", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
-			bengaliFont = FontFactory.getFont("bengali", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
-			bengaliFontBold = FontFactory.getFont("bengalibold", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
-			devanagariFont = FontFactory.getFont("devanagari", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
-			devanagariFontBold = FontFactory.getFont("devanagaribold", BaseFont.IDENTITY_H, 
-					BaseFont.EMBEDDED, 10); 
+			Symbols = PdfFonts.getFont(PdfFonts.SYMBOLS, 12);
+			defaultFontLink = PdfFonts.getFont(PdfFonts.SYMBOLS, 12);
+			defaultFont = PdfFonts.getFont(PdfFonts.NOTO, 10);
+			defaultFontBold = PdfFonts.getFont(PdfFonts.NOTO_BOLD, 10);
+			arabicFont = PdfFonts.getFont(PdfFonts.ARABIC, 10);
+			bengaliFont = PdfFonts.getFont(PdfFonts.BENGALI, 10);
+			bengaliFontBold = PdfFonts.getFont(PdfFonts.BENGALI_BOLD, 10);
+			devanagariFont = PdfFonts.getFont(PdfFonts.DEVANAGARI, 10);
+			devanagariFontBold = PdfFonts.getFont(PdfFonts.DEVANAGARI_BOLD, 10);
 
 			defaultFontLink.setColor(BaseColor.BLUE);
 
@@ -915,32 +880,7 @@ public class PDFSurveyManager {
 		parser.elements = new ElementList();
 		ElementHandlerPipeline end = new ElementHandlerPipeline(parser.elements, null);
 
-		String os = System.getProperty("os.name");
-		log.fine("Operating System:" + os);
-
-
-		XMLWorkerFontProvider fontProvider = new XMLWorkerFontProvider();
-
-		if(os.startsWith("Mac")) {
-			fontProvider.register("/Library/Fonts/NotoSansBengali-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/Library/Fonts/NotoNaskhArabic-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/Library/Fonts/NotoSansBengali-Bold.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/Library/Fonts/NotoSans-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/Library/Fonts/NotoSans-Bold.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/Library/Fonts/NotoSansDevanagari-Light.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/Library/Fonts/NotoSansDevanagari-Bold.ttf", BaseFont.IDENTITY_H);
-
-
-		} else if(os.indexOf("nix") >= 0 || os.indexOf("nux") >= 0 || os.indexOf("aix") > 0) {
-			// Linux / Unix
-			fontProvider.register("/usr/share/fonts/truetype/NotoSansBengali-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/usr/share/fonts/truetype/NotoNaskhArabic-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/usr/share/fonts/truetype/NotoNaskhArabic-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/usr/share/fonts/truetype/NotoSans-Regular.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/usr/share/fonts/truetype/NotoSans-Bold.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/usr/share/fonts/truetype/NotoSansDevanagari-Light.ttf", BaseFont.IDENTITY_H);
-			fontProvider.register("/usr/share/fonts/truetype/NotoSansDevanagari-Bold.ttf", BaseFont.IDENTITY_H);
-		}
+		XMLWorkerFontProvider fontProvider = PdfFonts.getHtmlFontProvider();
 
 		CssAppliers cssAppliers = new CssAppliersImpl(fontProvider);
 
