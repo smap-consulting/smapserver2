@@ -141,6 +141,11 @@ public class Survey extends Application {
 		if(type == null) {
 			type = "xml";
 		}
+		// The type is part of the file name, so only the types that are downloaded here are allowed
+		if(!type.equals("xml") && !type.equals("xlsx") && !type.equals("xls")) {
+			SDDataSource.closeConnection(connectionString, sd);
+			return Response.status(Response.Status.BAD_REQUEST).entity("Invalid type").build();
+		}
 
 		PreparedStatement pstmt = null;
 		try {
@@ -185,10 +190,7 @@ public class Survey extends Application {
 				folderPath = basePath + "/templates/" + projectId;
 
 				String ext;		
-				if(type.equals("codebook")) {
-					ext = "_gen.pdf";		// Codebooks are written as PDF files 
-					sourceExt = "_gen.xml";		// input name is xml for a codebook file
-				} else if(type.equals("xml")) {	
+				if(type.equals("xml")) {	
 					ext = "_gen.xml";		// Generate xml
 					sourceExt = "_gen.xml";
 				} else {
@@ -199,17 +201,16 @@ public class Survey extends Application {
 
 				log.info("Source name: " + sourceName + " type: " + type);
 				/*
-				 * The XML file for a code book or an XML download needs to be generated so that it contains the latest changes
+				 * The XML file needs to be generated so that it contains the latest changes
 				 */
-				if(type.equals("codebook") || type.equals("xml")) {
+				if(type.equals("xml")) {
 
 					try {
 						SurveyTemplate template = new SurveyTemplate(localisation);
 						template.readDatabase(sId, false);
 						GetXForm xForm = new GetXForm(localisation, request.getRemoteUser(), tz);
 
-						boolean useNodesets = !type.equals("codebook");		// For codebooks do not create nodesets in the XML
-						String xmlForm = xForm.get(template, false, useNodesets, false, request.getRemoteUser(), request);
+						String xmlForm = xForm.get(template, false, true, false, request.getRemoteUser(), request);
 
 						// 1. Create the project folder if it does not exist
 						File folder = new File(folderPath);
@@ -241,35 +242,8 @@ public class Survey extends Application {
 
 				filename = target_name + ext;
 				try {  		
-					int code = 0;
-					if(type.equals("codebook")) {
-						String scriptPath = basePath + "_bin" + File.separator + "gettemplate.sh";
-						Process proc = Runtime.getRuntime().exec(new String [] {"/bin/sh", "-c", scriptPath + " " + sourceName +
-								" " + language
-								+ " >> /var/log/subscribers/attachments.log 2>&1"});
-						code = proc.waitFor();
-						if(code > 0) {
-							int len;
-							if ((len = proc.getErrorStream().available()) > 0) {
-								byte[] buf = new byte[len];
-								proc.getErrorStream().read(buf);
-								log.info("Error: generating codebook");
-								log.info("Command error:\t\"" + new String(buf) + "\"");
-							}
-						} else {
-							int len;
-							if ((len = proc.getInputStream().available()) > 0) {
-								byte[] buf = new byte[len];
-								proc.getInputStream().read(buf);
-								log.info("Completed codebook process:\t\"" + new String(buf) + "\"");
-							}
-						}
-					}
-
 					builder = Response.ok(outputFile);
-					if(type.equals("codebook")) {
-						builder.header("Content-type","application/pdf; charset=UTF-8");
-					} else if(type.equals("xml")) {
+					if(type.equals("xml")) {
 						builder.header("Content-type","text/xml; charset=UTF-8");
 					}
 					builder.header("Content-Disposition", "attachment;Filename=" + GeneralUtilityMethods.urlEncode(filename));
@@ -277,7 +251,7 @@ public class Survey extends Application {
 
 				} catch (Exception e) {
 					log.log(Level.SEVERE, "", e);
-					response = Response.serverError().entity("<h1>Error retrieving " + type + " file</h1><p>" + e.getMessage() + "</p>").build();
+					response = Response.serverError().entity("Error retrieving file").build();
 				}
 			} else {
 				response = Response.serverError().entity("Invalid survey name: " + sourceName).build();

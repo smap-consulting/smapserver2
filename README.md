@@ -22,7 +22,6 @@ collection system.
 ### Other Projects
 
 * setup.  Scripts used for installation and upgrading of a Smap server.
-* codebook2.  A fork of the odk codebook for generating codebooks from survey templates.
 
 Follow the latest news about Smap on our [blog](http://blog.smap.com.au)
 
