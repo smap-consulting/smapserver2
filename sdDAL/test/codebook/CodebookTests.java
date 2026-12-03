@@ -585,7 +585,8 @@ public class CodebookTests {
 	static void validDdi(String what, File ddi) {
 		try {
 			javax.xml.validation.SchemaFactory sf = javax.xml.validation.SchemaFactory.newInstance(javax.xml.XMLConstants.W3C_XML_SCHEMA_NS_URI);
-			File schemaDir = new File("test/codebook/ddi-2.5");
+			// Kept outside the Eclipse projects, whose validator would check each schema module on its own
+			File schemaDir = new File("../tests/ddi-2.5");
 			// The schema imports xml.xsd from the w3c, use the local copy
 			sf.setResourceResolver((type, ns, publicId, systemId, baseURI) -> {
 				if(systemId != null && systemId.startsWith("http") && systemId.endsWith("xml.xsd")) {
