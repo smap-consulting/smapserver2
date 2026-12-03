@@ -32,7 +32,6 @@ import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import jakarta.ws.rs.core.Response.ResponseBuilder;
 import jakarta.ws.rs.core.Response.Status;
 
 import org.codehaus.jettison.json.JSONArray;
@@ -57,9 +56,6 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 
-import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileWriter;
 import java.lang.reflect.Type;
 import java.sql.*;
 import java.util.ArrayList;
@@ -70,7 +66,6 @@ import java.util.Stack;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.apache.commons.io.FileUtils;
 
 /*
  * Return meta information about a survey
@@ -116,15 +111,16 @@ public class Survey extends Application {
 
 	}
 
+	/*
+	 * Download the survey as an XForm, generated from the survey definition
+	 * XLS Forms are downloaded from /xlsForm and codebooks from /codebook
+	 */
 	@Path("/download")
 	@GET
 	public Response getSurveyDownload(@Context HttpServletRequest request,
 			@QueryParam("type") String type,
-			@QueryParam("language") String language,
 			@PathParam("sId") int sId) { 
 
-		ResponseBuilder builder = Response.ok();
-		Response response = null;
 		String connectionString = "surveyKPI-Survey-getSurveyDownload";
 
 		// Authorisation - Access
@@ -138,139 +134,43 @@ public class Survey extends Application {
 		a.isValidDelSurvey(sd, request.getRemoteUser(), sId, superUser);
 		// End Authorisation
 
-		if(type == null) {
-			type = "xml";
-		}
-		// The type is part of the file name, so only the types that are downloaded here are allowed
-		if(!type.equals("xml") && !type.equals("xlsx") && !type.equals("xls")) {
+		if(type != null && !type.equals("xml")) {
 			SDDataSource.closeConnection(connectionString, sd);
 			return Response.status(Response.Status.BAD_REQUEST).entity("Invalid type").build();
 		}
 
-		PreparedStatement pstmt = null;
+		Response response = null;
 		try {
-			
-			// Get the users locale
 			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
 			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
-			
-			String tz = "UTC";	// Set default for timezone
-			
-			String sourceName = null;
-			String display_name = null;
-			String fileBasePath = null;		// File path excluding extensions
-			String folderPath = null;
-			String filename = null;
-			String sourceExt = null;
-			int projectId = 0;
 
-			String sql = null;
-			ResultSet resultSet = null;
-
-			/*
-			 * Get the survey name (file name)
-			 */
-			sql = "SELECT s.display_name, s.p_id " +
-					"FROM survey s " + 
-					"where s.s_id = ?;";
-
-			pstmt = sd.prepareStatement(sql);
-			pstmt.setInt(1, sId);
-			log.info("Get survey details: " + pstmt.toString());
-			resultSet = pstmt.executeQuery();
-
-			if (resultSet.next()) {				
-				display_name = resultSet.getString(1);
-				projectId = resultSet.getInt(2);
-
-				String basePath = GeneralUtilityMethods.getBasePath(request);
-				String target_name = GeneralUtilityMethods.convertDisplayNameToFileName(display_name, false);
-
-				fileBasePath = basePath + "/templates/" + projectId + "/" + target_name; 
-				folderPath = basePath + "/templates/" + projectId;
-
-				String ext;		
-				if(type.equals("xml")) {	
-					ext = "_gen.xml";		// Generate xml
-					sourceExt = "_gen.xml";
-				} else {
-					ext = "." + type;
-					sourceExt = "." + type;
+			String displayName = null;
+			try(PreparedStatement pstmt = sd.prepareStatement("select display_name from survey where s_id = ?")) {
+				pstmt.setInt(1, sId);
+				ResultSet rs = pstmt.executeQuery();
+				if(rs.next()) {
+					displayName = rs.getString(1);
 				}
-				sourceName = fileBasePath + sourceExt;		
-
-				log.info("Source name: " + sourceName + " type: " + type);
-				/*
-				 * The XML file needs to be generated so that it contains the latest changes
-				 */
-				if(type.equals("xml")) {
-
-					try {
-						SurveyTemplate template = new SurveyTemplate(localisation);
-						template.readDatabase(sId, false);
-						GetXForm xForm = new GetXForm(localisation, request.getRemoteUser(), tz);
-
-						String xmlForm = xForm.get(template, false, true, false, request.getRemoteUser(), request);
-
-						// 1. Create the project folder if it does not exist
-						File folder = new File(folderPath);
-						FileUtils.forceMkdir(folder);
-
-						File f = new File(sourceName);
-
-						// 2. Re-Create the file
-						if(f.exists()) {
-							f.delete();
-						} 
-						f.createNewFile();
-						FileWriter fw = new FileWriter(f.getAbsoluteFile());
-						BufferedWriter bw = new BufferedWriter(fw);
-						bw.write(xmlForm);
-						bw.close();
-
-						log.info("Written xml file to: " + f.getAbsoluteFile());
-					} catch (Exception e) {
-						log.log(Level.SEVERE, "", e);
-						throw e;
-					}
-				}
-
-				// Check for the existence of the source file
-				File outputFile = null;
-				String filepath = fileBasePath + ext;
-				outputFile = new File(filepath);
-
-				filename = target_name + ext;
-				try {  		
-					builder = Response.ok(outputFile);
-					if(type.equals("xml")) {
-						builder.header("Content-type","text/xml; charset=UTF-8");
-					}
-					builder.header("Content-Disposition", "attachment;Filename=" + GeneralUtilityMethods.urlEncode(filename));
-					response = builder.build();
-
-				} catch (Exception e) {
-					log.log(Level.SEVERE, "", e);
-					response = Response.serverError().entity("Error retrieving file").build();
-				}
-			} else {
-				response = Response.serverError().entity("Invalid survey name: " + sourceName).build();
-
 			}
+			if(displayName == null) {
+				response = Response.status(Response.Status.NOT_FOUND).build();
+			} else {
+				SurveyTemplate template = new SurveyTemplate(localisation);
+				template.readDatabase(sId, false);
+				GetXForm xForm = new GetXForm(localisation, request.getRemoteUser(), "UTC");
+				String xmlForm = xForm.get(template, false, true, false, request.getRemoteUser(), request);
 
-
-		} catch (SQLException e) {
-			log.log(Level.SEVERE,"No data available", e);
-			response = Response.serverError().entity("No data available").build();
+				String filename = GeneralUtilityMethods.convertDisplayNameToFileName(displayName, false) + "_gen.xml";
+				response = Response.ok(xmlForm)
+						.header("Content-type","text/xml; charset=UTF-8")
+						.header("Content-Disposition", "attachment;Filename=" + GeneralUtilityMethods.urlEncode(filename))
+						.build();
+			}
 		} catch (Exception e) {
 			log.log(Level.SEVERE,"Error", e);
-			response = Response.serverError().entity(e.getMessage()).build();
+			response = Response.serverError().entity("Error retrieving file").build();
 		} finally {
-
-			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
-
 			SDDataSource.closeConnection(connectionString, sd);
-
 		}
 
 		return response;

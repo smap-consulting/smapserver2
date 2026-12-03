@@ -72,17 +72,17 @@ function xlsx(sheets) {
 
 const surveyList = async () => getJson('/surveyKPI/surveys?projectId=' + CONFIG.project + '&blocked=true');
 const findSurvey = async name => (await surveyList()).find(s => s.displayName === name);
-// The survey from a definition {name, questions: [{type, name, label, ...}], choices: {list: [values]}, settings: {..}},
+// The survey from a definition {name, questions: [{type, name, label, ...}], choices: {list: [values or {value, label}]}, settings: {..}},
 // uploaded as an xlsx the first time.  With bundleOf (a survey id) it joins that survey's bundle.  Kept.
 async function ensureSurvey(def, bundleOf) {
 	let s = await findSurvey(def.name);
 	if (!s) {
-		const cols = ['type', 'name', 'label', 'relevant', 'calculation', 'appearance', 'parameters'];
+		const cols = ['type', 'name', 'label', 'hint', 'required', 'relevant', 'constraint', 'calculation', 'appearance', 'parameters'];
 		const used = cols.filter(c => c === 'type' || c === 'name' || c === 'label' || def.questions.some(q => q[c]));
 		const sheets = { survey: [used, ...def.questions.map(q => used.map(c => q[c] || ''))] };
 		if (def.choices) {
 			sheets.choices = [['list_name', 'name', 'label']];
-			for (const [list, values] of Object.entries(def.choices)) values.forEach(v => sheets.choices.push([list, v, v]));
+			for (const [list, values] of Object.entries(def.choices)) values.forEach(v => sheets.choices.push(typeof v === 'object' ? [list, v.value, v.label] : [list, v, v]));
 		}
 		if (def.settings) sheets.settings = [Object.keys(def.settings), Object.values(def.settings)];
 		const fd = new FormData();

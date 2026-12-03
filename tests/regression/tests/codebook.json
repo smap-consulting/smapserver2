@@ -1,0 +1,42 @@
+{
+  "name": "codebook",
+  "description": "Codebooks made by the server from the survey definition (smapserver2 a499cebeb..8394503c2, prop-smapserver 86fef9353..09813ae47, January release), replacing the separate codebook jar. The JSON has only the questions that hold data, in order, with a form per repeat, choices with their labels, rules and the instance id in the metadata; the PDF downloads in portrait and landscape; the DDI Codebook 2.5 and Frictionless Data Package exports describe the export columns (a geopoint as lat and lon, choices as categories); an unknown standard or survey is refused; the old codebook and xlsx survey download types are refused (XML is generated in memory) while the dialog's XML and XLS Form downloads still work. Markup in a label and hint (planted with entities, which the server stores decoded) is taken out of the codebook and nothing from it runs on the page, search filters them, no untranslated keys show, and the editor has the Codebook menu item. The survey is kept; no records are made.",
+  "kind": "cm",
+  "harness": "codebook.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cbk",
+  "survey": {
+    "name": "Codebook test",
+    "choices": {
+      "cb_colours": [
+        { "value": "red", "label": "Red" },
+        { "value": "blue", "label": "Blue" }
+      ]
+    },
+    "questions": [
+      { "type": "text", "name": "cb_name", "label": "Name", "hint": "Full name", "required": "yes" },
+      { "type": "integer", "name": "cb_age", "label": "Age", "constraint": ". < 120" },
+      { "type": "select_one cb_colours", "name": "cb_colour", "label": "Favourite colour" },
+      { "type": "select_multiple cb_colours", "name": "cb_colours", "label": "Colours liked" },
+      { "type": "geopoint", "name": "cb_where", "label": "Location" },
+      { "type": "note", "name": "cb_info", "label": "A note holds no data" },
+      { "type": "calculate", "name": "cb_double", "label": "Double the age", "calculation": "${cb_age} * 2" },
+      { "type": "text", "name": "cb_markup", "label": "CBX1 &lt;img src=x data-xss=1 onerror=\"window.__cbx=1\"&gt; label", "hint": "CBX2 &lt;b data-xss=2&gt;bold&lt;/b&gt;" },
+      { "type": "begin repeat", "name": "cb_visits", "label": "Visits" },
+      { "type": "date", "name": "cb_visit_date", "label": "Visit date" },
+      { "type": "end repeat", "name": "", "label": "" }
+    ]
+  },
+  "expect": {
+    "main": ["cb_name", "cb_age", "cb_colour", "cb_colours", "cb_where", "cb_double", "cb_markup"],
+    "repeat": ["cb_visit_date"],
+    "excluded": ["cb_info", "cb_visits"],
+    "types": { "cb_name": "string", "cb_age": "integer", "cb_visit_date": "date" }
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "api" },
+    { "part": "exports" },
+    { "part": "page" }
+  ]
+}
