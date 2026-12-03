@@ -131,7 +131,10 @@ public class CodebookService extends Application {
 			CodebookManager cm = getManager(sd, request, tz);
 			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
 					superUser, GeneralUtilityMethods.getBasePath(request));
-			CodebookFrequencies fr = frequencies ? getFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
+			CodebookFrequencyManager.Plan plan = frequencies ? planFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
+			SDDataSource.closeConnection(connectionString, sd);		// Not needed while counting
+			sd = null;
+			CodebookFrequencies fr = (plan == null) ? null : frequencyManager(cm).run(cResults, plan);
 
 			resp.setContentType("application/pdf");
 			GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "pdf"), resp);
@@ -177,7 +180,10 @@ public class CodebookService extends Application {
 
 			if(CodebookManager.DDI.equals(standard)) {
 				resp.setContentType("application/xml; charset=UTF-8");
-				CodebookFrequencies fr = frequencies ? getFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
+				CodebookFrequencyManager.Plan plan = frequencies ? planFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
+				SDDataSource.closeConnection(connectionString, sd);		// Not needed while counting
+				sd = null;
+				CodebookFrequencies fr = (plan == null) ? null : frequencyManager(cm).run(cResults, plan);
 				GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "ddi.xml"), resp);
 				cm.writeDdi(cb, files, fr, resp.getOutputStream());
 			} else {
@@ -221,8 +227,11 @@ public class CodebookService extends Application {
 			CodebookManager cm = getManager(sd, request, tz);
 			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, null,
 					superUser, GeneralUtilityMethods.getBasePath(request));
-			CodebookFrequencyManager fm = new CodebookFrequencyManager(cm.getLocalisation(), cm.getTz());
-			CodebookFrequencies fr = fm.get(sd, cResults, cm, cb, request.getRemoteUser(), superUser, !showSmall);
+			CodebookFrequencyManager fm = frequencyManager(cm);
+			CodebookFrequencyManager.Plan plan = fm.prepare(sd, cResults, cm, cb, request.getRemoteUser(), superUser, !showSmall);
+			SDDataSource.closeConnection(connectionString, sd);		// Not needed while counting
+			sd = null;
+			CodebookFrequencies fr = fm.run(cResults, plan);
 			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 			response = Response.ok(gson.toJson(fr)).build();
 
@@ -239,12 +248,15 @@ public class CodebookService extends Application {
 	 * Frequencies for the pdf or DDI, which need access to the data
 	 * Small counts are always hidden in a file that can be passed on
 	 */
-	private CodebookFrequencies getFrequencies(Connection sd, Connection cResults, HttpServletRequest request, int sId,
+	private CodebookFrequencyManager.Plan planFrequencies(Connection sd, Connection cResults, HttpServletRequest request, int sId,
 			CodebookManager cm, Codebook cb, boolean superUser) throws Exception {
 		aData.isAuthorised(sd, request, request.getRemoteUser());
 		aData.isValidSurvey(sd, request.getRemoteUser(), sId, false, superUser);
-		CodebookFrequencyManager fm = new CodebookFrequencyManager(cm.getLocalisation(), cm.getTz());
-		return fm.get(sd, cResults, cm, cb, request.getRemoteUser(), superUser, true);
+		return frequencyManager(cm).prepare(sd, cResults, cm, cb, request.getRemoteUser(), superUser, true);
+	}
+
+	private CodebookFrequencyManager frequencyManager(CodebookManager cm) {
+		return new CodebookFrequencyManager(cm.getLocalisation(), cm.getTz());
 	}
 
 	/*
@@ -283,6 +295,11 @@ public class CodebookService extends Application {
 	private Response error(Exception e) {
 		if(e instanceof WebApplicationException) {
 			throw (WebApplicationException) e;
+		}
+		if(e instanceof CodebookFrequencyManager.Unavailable) {
+			// Busy or too slow, the message is from the resources not the request
+			return Response.status(Response.Status.SERVICE_UNAVAILABLE).type("text/plain; charset=UTF-8")
+					.entity(e.getMessage()).build();
 		}
 		log.log(Level.SEVERE, e.getMessage(), e);
 		return Response.serverError().entity("Error creating codebook").build();

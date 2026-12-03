@@ -470,10 +470,13 @@ public class CodebookTests {
 		checkTrue("rows counted", sql.startsWith("select count(*) as c0, "));
 		checkTrue("latest upload", sql.contains("to_char(max(_upload_time) at time zone ?"));
 		checkTrue("start as first and last", sql.contains("to_char(min(_start) at time zone ?"));
-		checkTrue("text answered only", sql.contains("count(nullif(cast(name as text), ''))") && !sql.contains("min(cast(name"));
+		checkTrue("text answered only", sql.contains("count(nullif(name, ''))") && !sql.contains("min(cast(name"));
+		checkTrue("non text counted without conversion", sql.contains("count(age)") && sql.contains("count(_start)"));
 		checkTrue("number statistics", sql.contains("avg(cast(age as double precision))")
-				&& sql.contains("percentile_cont(0.5) within group (order by cast(age as double precision))")
 				&& sql.contains("stddev_samp(cast(age as double precision))"));
+		checkTrue("median not in the main query", !sql.contains("percentile_cont"));
+		check("median query", "select percentile_cont(0.5) within group (order by cast(age as double precision)) as m0"
+				+ " from s1_main where true and district = ?", fq.medianSql());
 		checkTrue("select one choice bound", sql.contains("count(*) filter (where cast(gender as text) = ?)"));
 		checkTrue("select multiple columns", sql.contains("count(*) filter (where cast(crops__a as text) = '1')")
 				&& sql.contains("count(*) filter (where cast(crops__a as text) = '1' or cast(crops__b as text) = '1')"));

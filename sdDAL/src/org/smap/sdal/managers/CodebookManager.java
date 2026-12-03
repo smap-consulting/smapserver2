@@ -606,6 +606,9 @@ public class CodebookManager {
 			if(fr.latest != null) {
 				addStudyRow(study, "cbk_freq_latest", fr.latest);
 			}
+			if(fr.counted != null) {
+				addStudyRow(study, "cbk_freq_counted", fr.counted);
+			}
 		}
 		document.add(study);
 
@@ -878,6 +881,9 @@ public class CodebookManager {
 		String note = localisation.getString("cbk_freq_scope");
 		if(fr.smallHidden) {
 			note += " " + localisation.getString("cbk_freq_small");
+		}
+		if(fr.medianLeftOut) {
+			note += " " + localisation.getString("cbk_freq_no_median");
 		}
 		return note;
 	}

@@ -3,9 +3,15 @@ package org.smap.sdal.managers;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.ResourceBundle;
+import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
@@ -15,6 +21,8 @@ import org.smap.sdal.model.CodebookForm;
 import org.smap.sdal.model.CodebookFrequencies;
 import org.smap.sdal.model.CodebookVariable;
 import org.smap.sdal.model.TableColumn;
+
+import com.google.gson.Gson;
 
 /*
  * Frequencies for a codebook: counts of the answers to each question, and statistics for numbers
@@ -44,16 +52,71 @@ public class CodebookFrequencyManager {
 	}
 
 	/*
+	 * Limits, so that a survey with millions of records cannot tie up the database or the server
+	 */
+	public static final int TIMEOUT_SECONDS = 120;			// For all the queries of one request
+	public static final long MEDIAN_MAX_ROWS = 1000000;		// The median needs a sort, so it is left out above this
+	private static final long CACHE_MILLIS = 10 * 60 * 1000;	// Frequencies are reused for 10 minutes
+	private static final int CACHE_MAX = 500;
+	private static final Semaphore running = new Semaphore(2);	// Requests counting at the same time on this server
+	private static final int WAIT_SECONDS = 10;					// For one of them to finish
+	private static final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<> ();
+	private static final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<> ();
+
+	private static class Cached {
+		long time;
+		CodebookFrequencies fr;
+	}
+
+	/*
+	 * Frequencies could not be counted now, the message says why and can be shown to the user
+	 */
+	public static class Unavailable extends Exception {
+		private static final long serialVersionUID = 1L;
+		public Unavailable(String msg) {
+			super(msg);
+		}
+	}
+
+	/*
+	 * Everything needed to count, worked out from the survey definitions database so that the
+	 * connection to it can be released before the counting starts
+	 */
+	public static class Plan {
+		String key;
+		CodebookFrequencies fr;
+		boolean hideSmall;
+		DataAggregateManager.Where where;
+		ArrayList<FormPlan> forms = new ArrayList<> ();
+	}
+
+	static class FormPlan {
+		CodebookFrequencies.Form ff;
+		FormQuery fq;			// Null when the form has no data yet
+		boolean isMain;
+	}
+
+	/*
 	 * Get the frequencies for a codebook
 	 */
 	public CodebookFrequencies get(Connection sd, Connection cResults, CodebookManager cm, Codebook cb,
 			String user, boolean superUser, boolean hideSmall) throws Exception {
+		return run(cResults, prepare(sd, cResults, cm, cb, user, superUser, hideSmall));
+	}
 
-		CodebookFrequencies fr = new CodebookFrequencies();
-		fr.surveyId = cb.surveyId;
-		fr.smallHidden = hideSmall;
+	/*
+	 * Work out the queries
+	 */
+	public Plan prepare(Connection sd, Connection cResults, CodebookManager cm, Codebook cb,
+			String user, boolean superUser, boolean hideSmall) throws Exception {
+
+		Plan plan = new Plan();
+		plan.hideSmall = hideSmall;
+		plan.fr = new CodebookFrequencies();
+		plan.fr.surveyId = cb.surveyId;
+		plan.fr.smallHidden = hideSmall;
 		if(cb.forms.isEmpty()) {
-			return fr;
+			return plan;
 		}
 
 		HashMap<Integer, ArrayList<TableColumn>> columns = cm.getColumns(sd, cResults, cb, user, superUser);
@@ -71,17 +134,23 @@ public class CodebookFrequencyManager {
 		q.viewOwnDataOnly = GeneralUtilityMethods.isOnlyViewOwnData(sd, user);
 		q.includeBad = "none";
 		q.columns = columns.get(main.formId);
-		DataAggregateManager.Where where = new DataAggregateManager(localisation, tz).where(sd, q);
+		plan.where = new DataAggregateManager(localisation, tz).where(sd, q);
 
 		HashMap<Integer, CodebookForm> formsById = new HashMap<> ();
 		for(CodebookForm f : cb.forms) {
 			formsById.put(f.formId, f);
 		}
 
+		StringBuilder key = new StringBuilder();
+		key.append(cb.surveyId).append('|').append(cb.version).append('|').append(user).append('|')
+			.append(hideSmall).append('|').append(tz).append('|').append(plan.where.sql).append('|')
+			.append(plan.where.viewOwnUser).append('|').append(new Gson().toJson(plan.where.roleFilters));
+
 		for(CodebookForm f : cb.forms) {
-			boolean isMain = (f == main);
+			FormPlan fp = new FormPlan();
+			fp.isMain = (f == main);
 			ArrayList<CodebookVariable> vars = new ArrayList<> ();
-			if(isMain) {
+			if(fp.isMain) {
 				for(CodebookVariable v : cb.meta) {
 					if(v.columnName != null) {
 						vars.add(v);
@@ -90,9 +159,9 @@ public class CodebookFrequencyManager {
 			}
 			vars.addAll(f.variables);
 
-			CodebookFrequencies.Form ff = new CodebookFrequencies.Form();
-			ff.name = f.name;
-			fr.forms.add(ff);
+			fp.ff = new CodebookFrequencies.Form();
+			fp.ff.name = f.name;
+			plan.forms.add(fp);
 
 			if(f.tableName == null || !GeneralUtilityMethods.tableExists(cResults, f.tableName)) {
 				// No data yet
@@ -101,40 +170,138 @@ public class CodebookFrequencyManager {
 					fv.name = v.name;
 					fv.answered = 0L;
 					fv.missing = 0L;
-					ff.variables.add(fv);
+					fp.ff.variables.add(fv);
 				}
 				continue;
 			}
-
-			FormQuery fq = buildQuery(f, isMain, scope(f, main, formsById, where.sql), vars,
+			fp.fq = buildQuery(f, fp.isMain, scope(f, main, formsById, plan.where.sql), vars,
 					columns.get(f.formId), getTableColumns(cResults, f.tableName), tz);
+			key.append('|').append(fp.fq.sql).append(fp.fq.params);		// Includes the columns the role can see
+		}
+		plan.key = key.toString();
+		return plan;
+	}
 
-			PreparedStatement pstmt = null;
+	/*
+	 * Count, or reuse what was counted for the same survey and the same view of it in the last
+	 * few minutes.  Only one request counts for each view at a time, and only a few at a time on
+	 * the server, each within a time limit.
+	 */
+	public CodebookFrequencies run(Connection cResults, Plan plan) throws Exception {
+
+		if(plan.key == null) {
+			return plan.fr;			// Nothing to count
+		}
+
+		Object lock = locks.computeIfAbsent(plan.key, k -> new Object());
+		synchronized(lock) {
+			Cached c = cache.get(plan.key);
+			if(c != null && System.currentTimeMillis() - c.time < CACHE_MILLIS) {
+				return c.fr;
+			}
+
+			if(!running.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS)) {
+				throw new Unavailable(localisation.getString("cbk_freq_busy"));
+			}
 			try {
-				pstmt = cResults.prepareStatement(fq.sql);
-				int idx = 1;
-				for(String p : fq.params) {
-					pstmt.setString(idx++, p);
+				count(cResults, plan);
+			} finally {
+				running.release();
+			}
+
+			if(plan.hideSmall) {
+				hideSmall(plan.fr);
+			}
+			SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+			df.setTimeZone(TimeZone.getTimeZone(tz));
+			plan.fr.counted = df.format(new java.util.Date());
+
+			if(cache.size() >= CACHE_MAX) {
+				long now = System.currentTimeMillis();
+				cache.entrySet().removeIf(e -> now - e.getValue().time >= CACHE_MILLIS);
+				if(cache.size() >= CACHE_MAX) {
+					cache.clear();
 				}
-				where.setParams(pstmt, idx);
+				locks.keySet().retainAll(cache.keySet());
+			}
+			Cached nc = new Cached();
+			nc.time = System.currentTimeMillis();
+			nc.fr = plan.fr;
+			cache.put(plan.key, nc);
+			return plan.fr;
+		}
+	}
+
+	private void count(Connection cResults, Plan plan) throws Exception {
+		long deadline = System.currentTimeMillis() + TIMEOUT_SECONDS * 1000L;
+		for(FormPlan fp : plan.forms) {
+			plan.fr.forms.add(fp.ff);
+			if(fp.fq == null) {
+				continue;
+			}
+			try(PreparedStatement pstmt = statement(cResults, fp.fq.sql, fp.fq.params, plan.where, deadline)) {
 				log.info("Codebook frequencies: " + pstmt.toString());
 				ResultSet rs = pstmt.executeQuery();
 				if(rs.next()) {
-					read(rs, fq, ff);
-					if(isMain) {
-						fr.records = ff.rows;
-						fr.latest = fq.latest == null ? null : rs.getString(fq.latest);
+					read(rs, fp.fq, fp.ff);
+					if(fp.isMain) {
+						plan.fr.records = fp.ff.rows;
+						plan.fr.latest = fp.fq.latest == null ? null : rs.getString(fp.fq.latest);
 					}
 				}
-			} finally {
-				try {if(pstmt != null) {pstmt.close();}} catch (Exception e) {}
+			} catch (SQLException e) {
+				throw timeoutOr(e);
+			}
+
+			/*
+			 * Medians in a query of their own.  The median needs every value sorted, and the database
+			 * cannot share the main query between workers when it is there
+			 */
+			String medianSql = fp.fq.medianSql();
+			if(medianSql != null) {
+				if(fp.ff.rows > MEDIAN_MAX_ROWS) {
+					plan.fr.medianLeftOut = true;
+				} else {
+					try(PreparedStatement pstmt = statement(cResults, medianSql, new ArrayList<> (), plan.where, deadline)) {
+						log.info("Codebook medians: " + pstmt.toString());
+						ResultSet rs = pstmt.executeQuery();
+						if(rs.next()) {
+							for(VarPlan vp : fp.fq.vars) {
+								if(vp.median != null && !vp.out.restricted) {
+									vp.out.median = getDouble(rs, vp.median);
+								}
+							}
+						}
+					} catch (SQLException e) {
+						throw timeoutOr(e);
+					}
+				}
 			}
 		}
+	}
 
-		if(hideSmall) {
-			hideSmall(fr);
+	private PreparedStatement statement(Connection cResults, String sql, ArrayList<String> params,
+			DataAggregateManager.Where where, long deadline) throws Exception {
+		int seconds = (int) Math.max(1, (deadline - System.currentTimeMillis()) / 1000);
+		PreparedStatement pstmt = cResults.prepareStatement(sql);
+		pstmt.setQueryTimeout(seconds);
+		int idx = 1;
+		for(String p : params) {
+			pstmt.setString(idx++, p);
 		}
-		return fr;
+		where.setParams(pstmt, idx);
+		return pstmt;
+	}
+
+	/*
+	 * A query cancelled by the time limit is reported as a message the user can read
+	 */
+	private Exception timeoutOr(SQLException e) {
+		if("57014".equals(e.getSQLState())) {
+			log.info("Codebook frequencies stopped at the time limit");
+			return new Unavailable(localisation.getString("cbk_freq_timeout"));
+		}
+		return e;
 	}
 
 	/*
@@ -177,6 +344,21 @@ public class CodebookFrequencyManager {
 		ArrayList<VarPlan> vars = new ArrayList<> ();
 		String rows;
 		String latest;
+		String scope;
+		private StringBuilder medians = new StringBuilder();
+		private int m = 0;
+
+		/* A median, in a separate query that has no parameters of its own */
+		String addMedian(String num) {
+			String alias = "m" + m++;
+			medians.append(medians.length() == 0 ? "" : ", ")
+				.append("percentile_cont(0.5) within group (order by ").append(num).append(") as ").append(alias);
+			return alias;
+		}
+
+		public String medianSql() {
+			return medians.length() == 0 ? null : "select " + medians + scope;
+		}
 
 		private StringBuilder select = new StringBuilder();
 		private int n = 0;
@@ -282,7 +464,7 @@ public class CodebookFrequencyManager {
 			if(dataType != null && dataType.equals("USER-DEFINED")) {
 				vp.answered = fq.add("count(" + col + ")");			// Geometry
 			} else {
-				vp.answered = fq.add("count(nullif(cast(" + col + " as text), ''))");
+				vp.answered = isText(dataType) ? fq.add("count(nullif(" + col + ", ''))") : fq.add("count(" + col + ")");
 			}
 
 			if((type.equals("select_one") || type.equals("select_multiple")) && v.choices != null) {
@@ -299,7 +481,7 @@ public class CodebookFrequencyManager {
 				vp.min = fq.add("min(" + num + ")");
 				vp.max = fq.add("max(" + num + ")");
 				vp.mean = fq.add("avg(" + num + ")");
-				vp.median = fq.add("percentile_cont(0.5) within group (order by " + num + ")");
+				vp.median = fq.addMedian(num);
 				vp.sd = fq.add("stddev_samp(" + num + ")");
 			} else if(dataType != null && dataType.startsWith("timestamp")) {
 				vp.first = fq.add("to_char(min(" + col + ") at time zone ?, 'YYYY-MM-DD HH24:MI')", tz);
@@ -310,11 +492,16 @@ public class CodebookFrequencyManager {
 			}
 		}
 
+		fq.scope = scope;
 		fq.sql = "select " + fq.select + scope;
 		return fq;
 	}
 
-	private static boolean isNumeric(String dataType) {
+	private static boolean isText(String dataType) {
+		return dataType == null || dataType.equals("text") || dataType.startsWith("character");
+	}
+
+		private static boolean isNumeric(String dataType) {
 		return dataType != null && (dataType.equals("integer") || dataType.equals("bigint") || dataType.equals("smallint")
 				|| dataType.equals("double precision") || dataType.equals("real") || dataType.equals("numeric"));
 	}
@@ -369,7 +556,6 @@ public class CodebookFrequencyManager {
 			fv.min = getDouble(rs, vp.min);
 			fv.max = getDouble(rs, vp.max);
 			fv.mean = round(getDouble(rs, vp.mean));
-			fv.median = getDouble(rs, vp.median);
 			fv.sd = round(getDouble(rs, vp.sd));
 			fv.first = vp.first == null ? null : rs.getString(vp.first);
 			fv.last = vp.last == null ? null : rs.getString(vp.last);

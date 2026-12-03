@@ -20,6 +20,8 @@ public class CodebookFrequencies {
 	public String latest;					// Time of the latest upload
 	public boolean smallHidden;				// Counts from 1 to SMALL - 1 are hidden
 	public int small = SMALL;
+	public String counted;					// When the counts were made, they are reused for a few minutes
+	public boolean medianLeftOut;			// Too many records to sort for the median
 	public ArrayList<Form> forms = new ArrayList<> ();
 
 	public static class Form {
