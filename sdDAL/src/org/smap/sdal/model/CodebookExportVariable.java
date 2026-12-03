@@ -21,5 +21,6 @@ public class CodebookExportVariable {
 	public boolean required;		// Always required, there is no relevance that can hide it
 	public String notes;
 	public ArrayList<CodebookChoice> categories;	// Values with labels
+	public transient String choiceValue;	// The choice a select multiple column is for
 	public boolean closedCategories;	// True if only the listed values can occur
 }

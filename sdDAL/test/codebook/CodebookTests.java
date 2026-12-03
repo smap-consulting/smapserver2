@@ -243,31 +243,9 @@ public class CodebookTests {
 		checkTrue("ddi category", xml.contains("<catValu>f</catValu>"));
 		checkTrue("ddi universe", xml.contains("<universe>${name} != ''</universe>"));
 		checkTrue("ddi escaped", xml.contains("Use &lt;script&gt; as written"));
-		try {
-			javax.xml.validation.SchemaFactory sf = javax.xml.validation.SchemaFactory.newInstance(javax.xml.XMLConstants.W3C_XML_SCHEMA_NS_URI);
-			File schemaDir = new File("test/codebook/ddi-2.5");
-			// The schema imports xml.xsd from the w3c, use the local copy
-			sf.setResourceResolver((type, ns, publicId, systemId, baseURI) -> {
-				if(systemId != null && systemId.startsWith("http") && systemId.endsWith("xml.xsd")) {
-					try {
-						org.w3c.dom.ls.DOMImplementationLS ls = (org.w3c.dom.ls.DOMImplementationLS)
-								org.w3c.dom.bootstrap.DOMImplementationRegistry.newInstance().getDOMImplementation("LS");
-						org.w3c.dom.ls.LSInput in = ls.createLSInput();
-						in.setByteStream(new FileInputStream(new File(schemaDir, "xml.xsd")));
-						in.setSystemId(new File(schemaDir, "xml.xsd").toURI().toString());
-						return in;
-					} catch (Exception e) {
-						throw new RuntimeException(e);
-					}
-				}
-				return null;
-			});
-			javax.xml.validation.Schema schema = sf.newSchema(new File(schemaDir, "codebook.xsd"));
-			schema.newValidator().validate(new javax.xml.transform.stream.StreamSource(ddi));
-			check("ddi valid against the 2.5 schema", true, true);
-		} catch (Exception e) {
-			check("ddi valid against the 2.5 schema", "valid", e.getMessage());
-		}
+		validDdi("ddi valid against the 2.5 schema", ddi);
+
+		frequencyOutputs(cm, cb, files, dir);
 
 		/*
 		 * Frictionless Data Package
@@ -596,6 +574,132 @@ public class CodebookTests {
 		c.count = count;
 		c.percent = 50.0;
 		return c;
+	}
+
+	/*
+	 * Validate a DDI file against the DDI Codebook 2.5 schema
+	 */
+	static void validDdi(String what, File ddi) {
+		try {
+			javax.xml.validation.SchemaFactory sf = javax.xml.validation.SchemaFactory.newInstance(javax.xml.XMLConstants.W3C_XML_SCHEMA_NS_URI);
+			File schemaDir = new File("test/codebook/ddi-2.5");
+			// The schema imports xml.xsd from the w3c, use the local copy
+			sf.setResourceResolver((type, ns, publicId, systemId, baseURI) -> {
+				if(systemId != null && systemId.startsWith("http") && systemId.endsWith("xml.xsd")) {
+					try {
+						org.w3c.dom.ls.DOMImplementationLS ls = (org.w3c.dom.ls.DOMImplementationLS)
+								org.w3c.dom.bootstrap.DOMImplementationRegistry.newInstance().getDOMImplementation("LS");
+						org.w3c.dom.ls.LSInput in = ls.createLSInput();
+						in.setByteStream(new FileInputStream(new File(schemaDir, "xml.xsd")));
+						in.setSystemId(new File(schemaDir, "xml.xsd").toURI().toString());
+						return in;
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+				}
+				return null;
+			});
+			javax.xml.validation.Schema schema = sf.newSchema(new File(schemaDir, "codebook.xsd"));
+			schema.newValidator().validate(new javax.xml.transform.stream.StreamSource(ddi));
+			check(what, true, true);
+		} catch (Exception e) {
+			check(what, "valid", e.getMessage());
+		}
+	}
+
+	/*
+	 * The pdf and DDI with frequencies
+	 */
+	static void frequencyOutputs(CodebookManager cm, Codebook cb, ArrayList<CodebookExportFile> files, File dir) throws Exception {
+		CodebookFrequencies fr = new CodebookFrequencies();
+		fr.records = 20;
+		fr.latest = "2026-12-03 10:00";
+		fr.smallHidden = true;
+		CodebookFrequencies.Form main = new CodebookFrequencies.Form();
+		main.name = cb.forms.get(0).name;
+		main.rows = 20;
+		fr.forms.add(main);
+		CodebookFrequencies.Variable name = variable("name", 0, 0);
+		name.answered = null;
+		name.missing = null;
+		name.restricted = true;
+		main.variables.add(name);
+		CodebookFrequencies.Variable age = variable("age", 18, 2);
+		age.min = 20.0;
+		age.max = 70.0;
+		age.mean = 41.5;
+		age.median = 40.0;
+		age.sd = 12.3;
+		main.variables.add(age);
+		CodebookFrequencies.Variable gender = variable("gender", 18, 2);
+		gender.choices = new ArrayList<> ();
+		gender.choices.add(choice("m", 10));
+		gender.choices.get(0).percent = 55.56;
+		gender.choices.add(choice("f", 8));
+		gender.choices.get(1).percent = 44.44;
+		gender.other = 0L;
+		main.variables.add(gender);
+		CodebookFrequencies.Variable crops = variable("crops", 15, 5);
+		crops.choices = new ArrayList<> ();
+		crops.choices.add(choice("a", 12));
+		crops.choices.add(choice("b", CodebookFrequencies.FEW));
+		crops.choices.get(1).percent = null;
+		main.variables.add(crops);
+		CodebookFrequencies.Form members = new CodebookFrequencies.Form();
+		members.name = cb.forms.get(1).name;
+		members.rows = 30;
+		members.variables.add(variable("member_name", 29, 1));
+		fr.forms.add(members);
+
+		File f = new File(dir, "codebook_freq.pdf");
+		try (OutputStream os = new FileOutputStream(f)) {
+			cm.writePdf(cb, fr, os, false);
+		}
+		PdfReader r = new PdfReader(f.getAbsolutePath());
+		StringBuilder sb = new StringBuilder();
+		for(int i = 1; i <= r.getNumberOfPages(); i++) {
+			sb.append(PdfTextExtractor.getTextFromPage(r, i)).append('\n');
+		}
+		r.close();
+		String text = sb.toString();
+		checkTrue("pdf records", text.contains("Records 20"));
+		checkTrue("pdf latest", text.contains("Latest upload 2026-12-03 10:00"));
+		checkTrue("pdf note", text.contains("Frequencies count the records you can see"));
+		checkTrue("pdf choice count", text.contains("m = Male 10 (55.56%)") || text.contains("m = Male   10 (55.56%)"));
+		checkTrue("pdf answered", text.contains("Answered 18 \u00b7 Missing 2"));
+		checkTrue("pdf statistics", text.contains("Mean 41.5") && text.contains("SD 12.3"));
+		checkTrue("pdf small count", text.contains("<5"));
+		checkTrue("pdf restricted", text.contains("Not shown for your role"));
+		checkTrue("pdf repeat rows", text.contains("Repeat rows: 30"));
+		checkTrue("pdf without frequencies has none", !pdfText(cm, cb, dir).contains("Answered"));
+
+		File ddi = new File(dir, "codebook_freq_ddi.xml");
+		try (OutputStream os = new FileOutputStream(ddi)) {
+			cm.writeDdi(cb, files, fr, os);
+		}
+		String xml = new String(java.nio.file.Files.readAllBytes(ddi.toPath()), "UTF-8");
+		checkTrue("ddi cases", xml.contains("<caseQnty>20</caseQnty>") && xml.contains("<caseQnty>30</caseQnty>"));
+		checkTrue("ddi valid and missing", xml.contains("<sumStat type=\"vald\">18</sumStat>") && xml.contains("<sumStat type=\"invd\">2</sumStat>"));
+		checkTrue("ddi statistics", xml.contains("<sumStat type=\"mean\">41.5</sumStat>") && xml.contains("<sumStat type=\"medn\">40.0</sumStat>"));
+		checkTrue("ddi category frequency", xml.contains("<catStat type=\"freq\">10</catStat>"));
+		checkTrue("ddi choice column selected", xml.contains("<catStat type=\"freq\">12</catStat>") && xml.contains("<catStat type=\"freq\">3</catStat>"));
+		checkTrue("ddi hidden count left out", !xml.contains(">-1<") && !xml.contains(">-2<"));
+		checkTrue("ddi note", xml.contains("Frequencies count the records you can see"));
+		validDdi("ddi with frequencies valid against the 2.5 schema", ddi);
+	}
+
+	static String pdfText(CodebookManager cm, Codebook cb, File dir) throws Exception {
+		File f = new File(dir, "codebook_plain.pdf");
+		try (OutputStream os = new FileOutputStream(f)) {
+			cm.writePdf(cb, os, false);
+		}
+		PdfReader r = new PdfReader(f.getAbsolutePath());
+		StringBuilder sb = new StringBuilder();
+		for(int i = 1; i <= r.getNumberOfPages(); i++) {
+			sb.append(PdfTextExtractor.getTextFromPage(r, i)).append('\n');
+		}
+		r.close();
+		return sb.toString();
 	}
 
 	static void check(String what, Object expected, Object actual) {

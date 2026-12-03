@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -32,6 +33,7 @@ import org.smap.sdal.model.CodebookChoice;
 import org.smap.sdal.model.CodebookExportFile;
 import org.smap.sdal.model.CodebookExportVariable;
 import org.smap.sdal.model.CodebookForm;
+import org.smap.sdal.model.CodebookFrequencies;
 import org.smap.sdal.model.CodebookVariable;
 import org.smap.sdal.model.Condition;
 import org.smap.sdal.model.Form;
@@ -563,6 +565,13 @@ public class CodebookManager {
 	private static final BaseColor MUTED = new BaseColor(0x55, 0x5b, 0x66);
 
 	public void writePdf(Codebook cb, OutputStream os, boolean landscape) throws Exception {
+		writePdf(cb, null, os, landscape);
+	}
+
+	/*
+	 * The pdf, with frequencies when fr is not null
+	 */
+	public void writePdf(Codebook cb, CodebookFrequencies fr, OutputStream os, boolean landscape) throws Exception {
 
 		Rectangle size = landscape ? PageSize.A4.rotate() : PageSize.A4;
 		Document document = new Document(size, 36, 36, 36, 48);
@@ -592,12 +601,23 @@ public class CodebookManager {
 		addStudyRow(study, "cbk_count", String.valueOf(cb.variableCount));
 		addStudyRow(study, "cbk_generated", cb.generated);
 		addStudyRow(study, "cbk_by", cb.generatedBy);
+		if(fr != null) {
+			addStudyRow(study, "cbk_freq_records", count(fr.records));
+			if(fr.latest != null) {
+				addStudyRow(study, "cbk_freq_latest", fr.latest);
+			}
+		}
 		document.add(study);
 
 		Paragraph missing = new Paragraph(PdfFonts.getPhrase(localisation.getString("cbk_missing"), false, FONT_SIZE));
 		missing.setSpacingBefore(6);
-		missing.setSpacingAfter(10);
+		missing.setSpacingAfter(fr == null ? 10 : 2);
 		document.add(missing);
+		if(fr != null) {
+			Paragraph note = new Paragraph(PdfFonts.getPhrase(frequencyNote(fr), false, FONT_SIZE));
+			note.setSpacingAfter(10);
+			document.add(note);
+		}
 
 		/*
 		 * Variables
@@ -607,7 +627,8 @@ public class CodebookManager {
 		if(cb.meta.size() > 0) {
 			String heading = localisation.getString("cbk_meta");
 			addHeading(document, writer, root, heading, "cbk" + dest++);
-			document.add(getVariableTable(cb.meta, landscape));
+			document.add(getVariableTable(cb.meta, landscape,
+					frequencies(fr, cb.forms.isEmpty() ? null : cb.forms.get(0).name)));
 		}
 		for(CodebookForm f : cb.forms) {
 			String heading;
@@ -631,8 +652,15 @@ public class CodebookManager {
 				p.setSpacingAfter(4);
 				document.add(p);
 			}
+			CodebookFrequencies.Form ff = frequencyForm(fr, f.name);
+			if(ff != null) {
+				String key = (f.repeatName == null) ? "cbk_freq_records" : "cbk_freq_rows";
+				PdfPTable p = textBlock(localisation.getString(key) + ": " + count(ff.rows), false, SMALL_SIZE);
+				p.setSpacingAfter(4);
+				document.add(p);
+			}
 			if(f.variables.size() > 0) {
-				document.add(getVariableTable(f.variables, landscape));
+				document.add(getVariableTable(f.variables, landscape, frequencies(fr, f.name)));
 			}
 		}
 
@@ -666,7 +694,8 @@ public class CodebookManager {
 		t.addCell(v);
 	}
 
-	private PdfPTable getVariableTable(ArrayList<CodebookVariable> variables, boolean landscape) throws Exception {
+	private PdfPTable getVariableTable(ArrayList<CodebookVariable> variables, boolean landscape,
+			HashMap<String, CodebookFrequencies.Variable> freq) throws Exception {
 
 		float [] widths = landscape ? new float[] {4, 16, 34, 24, 22} : new float[] {5, 18, 30, 25, 22};
 		PdfPTable t = new PdfPTable(widths);
@@ -715,13 +744,19 @@ public class CodebookManager {
 			t.addCell(qc);
 
 			// Values
+			CodebookFrequencies.Variable fv = (freq == null) ? null : freq.get(v.name);
 			PdfPCell valc = emptyCell();
 			if(v.choices != null) {
 				if(v.choices.isEmpty()) {
 					valc.addElement(small(localisation.getString("cbk_no_choices")));
 				}
 				for(CodebookChoice c : v.choices) {
-					valc.addElement(new Paragraph(PdfFonts.getPhrase(c.value + " = " + (c.label == null ? "" : c.label), false, SMALL_SIZE)));
+					String text = c.value + " = " + (c.label == null ? "" : c.label);
+					CodebookFrequencies.Choice fc = frequencyChoice(fv, c.value);
+					if(fc != null) {
+						text += "   " + countPercent(fc.count, fc.percent);
+					}
+					valc.addElement(new Paragraph(PdfFonts.getPhrase(text, false, SMALL_SIZE)));
 					setDirection(valc, c.label);
 				}
 			} else if(v.choicesSource != null) {
@@ -731,6 +766,11 @@ public class CodebookManager {
 			}
 			if("select_multiple".equals(v.type)) {
 				valc.addElement(small(localisation.getString("cbk_multiple")));
+			}
+			if(fv != null) {
+				for(String line : frequencyLines(fv)) {
+					valc.addElement(small(line));
+				}
 			}
 			t.addCell(valc);
 
@@ -750,6 +790,166 @@ public class CodebookManager {
 			t.addCell(rc);
 		}
 		return t;
+	}
+
+	/*
+	 * ------------------------------------------------------------------------------------------
+	 * Frequencies in the pdf and DDI
+	 */
+	private CodebookFrequencies.Form frequencyForm(CodebookFrequencies fr, String formName) {
+		if(fr == null || formName == null) {
+			return null;
+		}
+		for(CodebookFrequencies.Form ff : fr.forms) {
+			if(formName.equals(ff.name)) {
+				return ff;
+			}
+		}
+		return null;
+	}
+
+	private HashMap<String, CodebookFrequencies.Variable> frequencies(CodebookFrequencies fr, String formName) {
+		CodebookFrequencies.Form ff = frequencyForm(fr, formName);
+		if(ff == null) {
+			return null;
+		}
+		HashMap<String, CodebookFrequencies.Variable> m = new HashMap<> ();
+		for(CodebookFrequencies.Variable fv : ff.variables) {
+			m.put(fv.name, fv);
+		}
+		return m;
+	}
+
+	private CodebookFrequencies.Choice frequencyChoice(CodebookFrequencies.Variable fv, String value) {
+		if(fv == null || fv.choices == null || value == null) {
+			return null;
+		}
+		for(CodebookFrequencies.Choice fc : fv.choices) {
+			if(value.equals(fc.value)) {
+				return fc;
+			}
+		}
+		return null;
+	}
+
+	/*
+	 * The count for a category of an exported column: a choice of a select question, or selected
+	 * and not selected for a column that holds one choice of a select multiple.  Null if not known
+	 */
+	private Long categoryCount(CodebookFrequencies.Variable fv, CodebookExportVariable v, String value) {
+		if(fv == null || fv.restricted) {
+			return null;
+		}
+		Long n = null;
+		if(v.choiceValue == null) {
+			CodebookFrequencies.Choice fc = frequencyChoice(fv, value);
+			n = (fc == null) ? null : fc.count;
+		} else {
+			CodebookFrequencies.Choice fc = frequencyChoice(fv, v.choiceValue);
+			if(fc != null && "1".equals(value)) {
+				n = fc.count;
+			} else if(fc != null && "0".equals(value) && fc.count >= 0 && fv.answered != null && fv.answered >= 0) {
+				n = fv.answered - fc.count;
+			}
+		}
+		return (n == null || n < 0) ? null : n;		// Hidden counts are left out
+	}
+
+	private void sumStat(XMLStreamWriter w, String ns, String type, Long n) throws Exception {
+		if(n != null && n >= 0) {
+			sumStat(w, ns, type, String.valueOf(n));
+		}
+	}
+
+	private void sumStat(XMLStreamWriter w, String ns, String type, Double d) throws Exception {
+		if(d != null) {
+			sumStat(w, ns, type, String.valueOf(d));
+		}
+	}
+
+	private void sumStat(XMLStreamWriter w, String ns, String type, String text) throws Exception {
+		w.writeStartElement(ns, "sumStat");
+		w.writeAttribute("type", type);
+		w.writeCharacters(text);
+		w.writeEndElement();
+	}
+
+	private String frequencyNote(CodebookFrequencies fr) {
+		String note = localisation.getString("cbk_freq_scope");
+		if(fr.smallHidden) {
+			note += " " + localisation.getString("cbk_freq_small");
+		}
+		return note;
+	}
+
+	/*
+	 * The lines of figures under the values of a question
+	 */
+	private ArrayList<String> frequencyLines(CodebookFrequencies.Variable fv) {
+		ArrayList<String> lines = new ArrayList<> ();
+		if(fv.restricted) {
+			lines.add(localisation.getString("cbk_freq_restricted"));
+			return lines;
+		}
+		if(fv.other != null && fv.other != 0) {
+			lines.add(localisation.getString("cbk_freq_other") + ": " + count(fv.other));
+		}
+		lines.add(localisation.getString("cbk_freq_answered") + " " + count(fv.answered) + " \u00b7 "
+				+ localisation.getString("cbk_freq_missing") + " " + count(fv.missing));
+		StringBuilder sb = new StringBuilder();
+		addStat(sb, "cbk_freq_min", number(fv.min));
+		addStat(sb, "cbk_freq_max", number(fv.max));
+		addStat(sb, "cbk_freq_mean", number(fv.mean));
+		addStat(sb, "cbk_freq_median", number(fv.median));
+		addStat(sb, "cbk_freq_sd", number(fv.sd));
+		addStat(sb, "cbk_freq_first", fv.first);
+		addStat(sb, "cbk_freq_last", fv.last);
+		if(sb.length() > 0) {
+			lines.add(sb.toString());
+		}
+		return lines;
+	}
+
+	private void addStat(StringBuilder sb, String key, String value) {
+		if(value != null) {
+			if(sb.length() > 0) {
+				sb.append(" \u00b7 ");
+			}
+			sb.append(localisation.getString(key)).append(" ").append(value);
+		}
+	}
+
+	/*
+	 * A count, with hidden counts shown as the page shows them
+	 */
+	private String count(Long n) {
+		if(n == null) {
+			return "";
+		}
+		if(n == CodebookFrequencies.FEW) {
+			return "<" + CodebookFrequencies.SMALL;
+		}
+		if(n == CodebookFrequencies.HIDDEN) {
+			return localisation.getString("cbk_freq_hidden");
+		}
+		return NumberFormat.getIntegerInstance(localisation.getLocale()).format(n);
+	}
+
+	private String countPercent(long n, Double percent) {
+		String text = count(n);
+		if(percent != null) {
+			text += " (" + number(percent) + "%)";
+		}
+		return text;
+	}
+
+	private String number(Double d) {
+		if(d == null) {
+			return null;
+		}
+		NumberFormat nf = NumberFormat.getNumberInstance(localisation.getLocale());
+		nf.setMaximumFractionDigits(2);
+		return nf.format(d);
 	}
 
 	/*
@@ -1042,14 +1242,17 @@ public class CodebookManager {
 	private CodebookExportVariable choiceColumn(CodebookVariable q, TableColumn tc) {
 		String value = tc.column_name.substring(tc.column_name.lastIndexOf("__") + 2);
 		String choiceLabel = tc.option_name;
+		String choiceValue = value;
 		if(q.choices != null) {
 			for(CodebookChoice c : q.choices) {
 				if(value.equals(c.value) || value.equals(c.columnName)) {
 					choiceLabel = c.label;
+					choiceValue = c.value;
 				}
 			}
 		}
 		CodebookExportVariable v = questionVariable(q, tc.column_name);
+		v.choiceValue = choiceValue;
 		v.label = v.label + " - " + (choiceLabel == null ? value : choiceLabel);
 		v.dataType = "integer";
 		v.format = localisation.getString("cbk_f_choice_column");
@@ -1112,6 +1315,13 @@ public class CodebookManager {
 	 * Element order follows the schema, which requires it
 	 */
 	public void writeDdi(Codebook cb, ArrayList<CodebookExportFile> files, OutputStream os) throws Exception {
+		writeDdi(cb, files, null, os);
+	}
+
+	/*
+	 * With frequencies as summary and category statistics when fr is not null
+	 */
+	public void writeDdi(Codebook cb, ArrayList<CodebookExportFile> files, CodebookFrequencies fr, OutputStream os) throws Exception {
 
 		final String NS = "ddi:codebook:2_5";
 		ByteArrayOutputStream raw = new ByteArrayOutputStream();
@@ -1158,6 +1368,9 @@ public class CodebookManager {
 		w.writeStartElement(NS, "notes");
 		w.writeCharacters(localisation.getString("cbk_missing"));
 		w.writeEndElement();
+		if(fr != null) {
+			element(w, NS, "notes", frequencyNote(fr));
+		}
 		w.writeEndElement();	// dataAccs
 		w.writeEndElement();	// stdyDscr
 
@@ -1171,6 +1384,10 @@ public class CodebookManager {
 			element(w, NS, "fileName", f.fileName);
 			element(w, NS, "fileCont", fileContent(f));
 			w.writeStartElement(NS, "dimensns");
+			CodebookFrequencies.Form ff = frequencyForm(fr, f.formName);
+			if(ff != null && ff.rows >= 0) {
+				element(w, NS, "caseQnty", String.valueOf(ff.rows));
+			}
 			element(w, NS, "varQnty", String.valueOf(f.variables.size()));
 			w.writeEndElement();
 			element(w, NS, "fileType", "text/csv");
@@ -1184,8 +1401,10 @@ public class CodebookManager {
 		int varIdx = 0;
 		for(CodebookExportFile f : files) {
 			fileIdx++;
+			HashMap<String, CodebookFrequencies.Variable> freq = frequencies(fr, f.formName);
 			for(CodebookExportVariable v : f.variables) {
 				varIdx++;
+				CodebookFrequencies.Variable fv = (freq == null || v.questionName == null) ? null : freq.get(v.questionName);
 				w.writeStartElement(NS, "var");
 				w.writeAttribute("ID", "V" + varIdx);
 				w.writeAttribute("name", v.name);
@@ -1212,6 +1431,17 @@ public class CodebookManager {
 				if(v.universe != null) {
 					element(w, NS, "universe", v.universe);
 				}
+				if(fv != null && !fv.restricted) {
+					sumStat(w, NS, "vald", fv.answered);
+					sumStat(w, NS, "invd", fv.missing);
+					if(v.choiceValue == null && !v.name.equals("lat") && !v.name.equals("lon")) {
+						sumStat(w, NS, "min", fv.min);
+						sumStat(w, NS, "max", fv.max);
+						sumStat(w, NS, "mean", fv.mean);
+						sumStat(w, NS, "medn", fv.median);
+						sumStat(w, NS, "stdev", fv.sd);
+					}
+				}
 				if(v.format != null) {
 					element(w, NS, "txt", v.format);
 				}
@@ -1221,6 +1451,13 @@ public class CodebookManager {
 						element(w, NS, "catValu", c.value);
 						if(c.label != null) {
 							element(w, NS, "labl", c.label);
+						}
+						Long freqCount = categoryCount(fv, v, c.value);
+						if(freqCount != null) {
+							w.writeStartElement(NS, "catStat");
+							w.writeAttribute("type", "freq");
+							w.writeCharacters(String.valueOf(freqCount));
+							w.writeEndElement();
 						}
 						w.writeEndElement();
 					}

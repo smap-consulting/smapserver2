@@ -116,6 +116,7 @@ public class CodebookService extends Application {
 			@PathParam("sId") int sId,
 			@QueryParam("language") String language,
 			@QueryParam("landscape") boolean landscape,
+			@QueryParam("frequencies") boolean frequencies,
 			@QueryParam("tz") String tz) {
 
 		String connectionString = "surveyKPI-Codebook-pdf";
@@ -126,13 +127,15 @@ public class CodebookService extends Application {
 			authorise(sd, request, sId);
 			cResults = ResultsDataSource.getConnection(connectionString);
 
+			boolean superUser = isSuperUser(sd, request);
 			CodebookManager cm = getManager(sd, request, tz);
 			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
-					isSuperUser(sd, request), GeneralUtilityMethods.getBasePath(request));
+					superUser, GeneralUtilityMethods.getBasePath(request));
+			CodebookFrequencies fr = frequencies ? getFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
 
 			resp.setContentType("application/pdf");
 			GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "pdf"), resp);
-			cm.writePdf(cb, resp.getOutputStream(), landscape);
+			cm.writePdf(cb, fr, resp.getOutputStream(), landscape);
 			response = Response.ok("").build();
 
 		} catch (Exception e) {
@@ -151,6 +154,7 @@ public class CodebookService extends Application {
 			@PathParam("sId") int sId,
 			@QueryParam("standard") String standard,
 			@QueryParam("language") String language,
+			@QueryParam("frequencies") boolean frequencies,
 			@QueryParam("tz") String tz) {
 
 		if(!CodebookManager.DDI.equals(standard) && !CodebookManager.DATA_PACKAGE.equals(standard)) {
@@ -173,8 +177,9 @@ public class CodebookService extends Application {
 
 			if(CodebookManager.DDI.equals(standard)) {
 				resp.setContentType("application/xml; charset=UTF-8");
+				CodebookFrequencies fr = frequencies ? getFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
 				GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "ddi.xml"), resp);
-				cm.writeDdi(cb, files, resp.getOutputStream());
+				cm.writeDdi(cb, files, fr, resp.getOutputStream());
 			} else {
 				resp.setContentType("application/json; charset=UTF-8");
 				GeneralUtilityMethods.setFilenameInResponse(getFilename(cb, "datapackage.json"), resp);
@@ -228,6 +233,18 @@ public class CodebookService extends Application {
 			SDDataSource.closeConnection(connectionString, sd);
 		}
 		return response;
+	}
+
+	/*
+	 * Frequencies for the pdf or DDI, which need access to the data
+	 * Small counts are always hidden in a file that can be passed on
+	 */
+	private CodebookFrequencies getFrequencies(Connection sd, Connection cResults, HttpServletRequest request, int sId,
+			CodebookManager cm, Codebook cb, boolean superUser) throws Exception {
+		aData.isAuthorised(sd, request, request.getRemoteUser());
+		aData.isValidSurvey(sd, request.getRemoteUser(), sId, false, superUser);
+		CodebookFrequencyManager fm = new CodebookFrequencyManager(cm.getLocalisation(), cm.getTz());
+		return fm.get(sd, cResults, cm, cb, request.getRemoteUser(), superUser, true);
 	}
 
 	/*
