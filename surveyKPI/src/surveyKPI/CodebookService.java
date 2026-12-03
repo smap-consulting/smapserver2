@@ -42,9 +42,11 @@ import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.Utilities.SDDataSource;
+import org.smap.sdal.managers.CodebookFrequencyManager;
 import org.smap.sdal.managers.CodebookManager;
 import org.smap.sdal.model.Codebook;
 import org.smap.sdal.model.CodebookExportFile;
+import org.smap.sdal.model.CodebookFrequencies;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -54,6 +56,7 @@ import com.google.gson.GsonBuilder;
  *  json:	the codebook shown on the codebook page
  *  pdf:	the same as a pdf
  *  export:	DDI Codebook 2.5 or a Frictionless Data Package describing the exported data
+ *  frequencies:	counts of the answers, json
  */
 @Path("/codebook/{sId}")
 public class CodebookService extends Application {
@@ -61,6 +64,7 @@ public class CodebookService extends Application {
 	private static Logger log = Logger.getLogger(CodebookService.class.getName());
 
 	Authorise a = null;
+	Authorise aData = null;		// Frequencies read the data
 
 	public CodebookService() {
 		// The same access as downloading the survey definition
@@ -69,6 +73,11 @@ public class CodebookService extends Application {
 		authorisations.add(Authorise.VIEW_DATA);
 		authorisations.add(Authorise.ADMIN);
 		a = new Authorise(authorisations, null);
+
+		ArrayList<String> dataAuthorisations = new ArrayList<String> ();
+		dataAuthorisations.add(Authorise.ANALYST);
+		dataAuthorisations.add(Authorise.VIEW_DATA);
+		aData = new Authorise(dataAuthorisations, null);
 	}
 
 	@GET
@@ -172,6 +181,45 @@ public class CodebookService extends Application {
 				cm.writeDataPackage(cb, files, resp.getOutputStream());
 			}
 			response = Response.ok("").build();
+
+		} catch (Exception e) {
+			response = error(e);
+		} finally {
+			ResultsDataSource.closeConnection(connectionString, cResults);
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * Frequencies of the answers, over the records the user can see
+	 * Counts from 1 to 4 are hidden unless showSmall is set
+	 */
+	@GET
+	@Path("/frequencies")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response getFrequencies(@Context HttpServletRequest request,
+			@PathParam("sId") int sId,
+			@QueryParam("showSmall") boolean showSmall,
+			@QueryParam("tz") String tz) {
+
+		String connectionString = "surveyKPI-Codebook-frequencies";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		Connection cResults = null;
+		Response response = null;
+		try {
+			aData.isAuthorised(sd, request, request.getRemoteUser());
+			boolean superUser = isSuperUser(sd, request);
+			aData.isValidSurvey(sd, request.getRemoteUser(), sId, false, superUser);
+			cResults = ResultsDataSource.getConnection(connectionString);
+
+			CodebookManager cm = getManager(sd, request, tz);
+			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, null,
+					superUser, GeneralUtilityMethods.getBasePath(request));
+			CodebookFrequencyManager fm = new CodebookFrequencyManager(cm.getLocalisation(), cm.getTz());
+			CodebookFrequencies fr = fm.get(sd, cResults, cm, cb, request.getRemoteUser(), superUser, !showSmall);
+			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
+			response = Response.ok(gson.toJson(fr)).build();
 
 		} catch (Exception e) {
 			response = error(e);

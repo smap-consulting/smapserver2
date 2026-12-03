@@ -1,6 +1,7 @@
 import java.io.*;
 import java.util.*;
 
+import org.smap.sdal.managers.CodebookFrequencyManager;
 import org.smap.sdal.managers.CodebookManager;
 import org.smap.sdal.model.*;
 
@@ -39,6 +40,10 @@ public class CodebookTests {
 
 		System.out.println("Exports");
 		exports(cm, cb, dir);
+
+		System.out.println("Frequencies");
+		frequencies(cb);
+		hiding();
 
 		System.out.println(failures == 0 ? "PASS" : "FAIL " + failures);
 		System.exit(failures == 0 ? 0 : 1);
@@ -439,6 +444,158 @@ public class CodebookTests {
 			n.add(v.name);
 		}
 		return n.toString();
+	}
+
+	/*
+	 * The query for a form: what is counted, the parameters, and the rows that are in scope
+	 */
+	static void frequencies(Codebook cb) {
+		CodebookForm main = cb.forms.get(0);
+		CodebookForm members = cb.forms.get(1);
+		HashMap<Integer, CodebookForm> byId = new HashMap<> ();
+		for(CodebookForm f : cb.forms) {
+			byId.put(f.formId, f);
+		}
+		String where = " where true and district = ?";
+		check("main scope", " from s1_main where true and district = ?",
+				CodebookFrequencyManager.scope(main, main, byId, where));
+		check("repeat scope", " from s1_members where s1_members._bad = 'false' and s1_members.parkey in "
+				+ "(select prikey from s1_main where true and district = ?)",
+				CodebookFrequencyManager.scope(members, main, byId, where));
+
+		// Village is in the table but the role does not show it
+		ArrayList<TableColumn> visible = new ArrayList<> ();
+		visible.add(col("_start", "start", "dateTime", "_start"));
+		visible.add(col("name", "name", "string", "name"));
+		visible.add(col("age", "age", "int", "age"));
+		visible.add(col("gender", "gender", "select1", "gender"));
+		visible.add(col("crops__a", "crops", "select", "crops - Apple"));
+		visible.add(col("crops__b", "crops", "select", "crops - Banana"));
+		visible.add(col("loc", "loc", "geopoint", "loc"));
+		HashMap<String, String> table = new HashMap<> ();
+		table.put("_upload_time", "timestamp with time zone");
+		table.put("_start", "timestamp with time zone");
+		table.put("name", "text");
+		table.put("age", "integer");
+		table.put("gender", "text");
+		table.put("crops__a", "integer");
+		table.put("crops__b", "integer");
+		table.put("village", "text");
+		table.put("loc", "USER-DEFINED");
+
+		ArrayList<CodebookVariable> vars = new ArrayList<> ();
+		vars.addAll(cb.meta);
+		vars.addAll(main.variables);
+		CodebookFrequencyManager.FormQuery fq = CodebookFrequencyManager.buildQuery(main, true,
+				CodebookFrequencyManager.scope(main, main, byId, where), vars, visible, table, "Australia/Brisbane");
+		String sql = fq.sql;
+		checkTrue("rows counted", sql.startsWith("select count(*) as c0, "));
+		checkTrue("latest upload", sql.contains("to_char(max(_upload_time) at time zone ?"));
+		checkTrue("start as first and last", sql.contains("to_char(min(_start) at time zone ?"));
+		checkTrue("text answered only", sql.contains("count(nullif(cast(name as text), ''))") && !sql.contains("min(cast(name"));
+		checkTrue("number statistics", sql.contains("avg(cast(age as double precision))")
+				&& sql.contains("percentile_cont(0.5) within group (order by cast(age as double precision))")
+				&& sql.contains("stddev_samp(cast(age as double precision))"));
+		checkTrue("select one choice bound", sql.contains("count(*) filter (where cast(gender as text) = ?)"));
+		checkTrue("select multiple columns", sql.contains("count(*) filter (where cast(crops__a as text) = '1')")
+				&& sql.contains("count(*) filter (where cast(crops__a as text) = '1' or cast(crops__b as text) = '1')"));
+		checkTrue("geopoint counted", sql.contains("count(loc)"));
+		checkTrue("hidden column not read", !sql.contains("village"));
+		checkTrue("scope last", sql.endsWith(" from s1_main where true and district = ?"));
+		check("params", "[Australia/Brisbane, Australia/Brisbane, Australia/Brisbane, m, f]", fq.params.toString());
+		checkTrue("no values in the sql", !sql.contains("'m'") && !sql.contains("'f'"));
+	}
+
+	/*
+	 * Counts from 1 to 4 hidden, and the counts they could be worked out from
+	 */
+	static void hiding() {
+		CodebookFrequencies fr = new CodebookFrequencies();
+		fr.records = 20;
+		CodebookFrequencies.Form f = new CodebookFrequencies.Form();
+		f.rows = 20;
+		fr.forms.add(f);
+
+		CodebookFrequencies.Variable few = variable("few", 3, 17);
+		few.mean = 4.0;
+		few.first = "2026-01-01";
+		CodebookFrequencies.Variable many = variable("many", 18, 2);
+		many.mean = 4.0;
+		CodebookFrequencies.Variable one = variable("one", 20, 0);
+		one.choices = new ArrayList<> ();
+		one.choices.add(choice("a", 12));
+		one.choices.add(choice("b", 6));
+		one.choices.add(choice("c", 2));
+		one.other = 0L;
+		CodebookFrequencies.Variable other = variable("other", 20, 0);
+		other.choices = new ArrayList<> ();
+		other.choices.add(choice("a", 14));
+		other.choices.add(choice("b", 3));
+		other.other = 3L;
+		CodebookFrequencies.Variable multi = variable("multi", 20, 0);
+		multi.choices = new ArrayList<> ();
+		multi.choices.add(choice("a", 20));
+		multi.choices.add(choice("b", 1));
+		f.variables.add(few);
+		f.variables.add(many);
+		f.variables.add(one);
+		f.variables.add(other);
+		f.variables.add(multi);
+
+		CodebookFrequencyManager.hideSmall(fr);
+		long FEW = CodebookFrequencies.FEW;
+		check("records shown", 20L, fr.records);
+		check("few answered hidden", FEW, (long) few.answered);
+		check("few missing hidden as it gives answered away", CodebookFrequencies.HIDDEN, (long) few.missing);
+		check("few statistics hidden", null, few.mean);
+		check("few dates hidden", null, few.first);
+		check("small missing shown", 2L, (long) many.missing);
+		check("statistics shown", 4.0, many.mean);
+		check("small choice hidden", FEW, one.choices.get(2).count);
+		check("small choice percent hidden", null, one.choices.get(2).percent);
+		check("next smallest hidden too, not as a small count", CodebookFrequencies.HIDDEN, one.choices.get(1).count);
+		check("largest shown", 12L, one.choices.get(0).count);
+		check("two hidden need no more", 14L, other.choices.get(0).count);
+		check("small other hidden", FEW, (long) other.other);
+		check("select multiple hides only the small", 20L, multi.choices.get(0).count);
+		check("select multiple small hidden", FEW, multi.choices.get(1).count);
+
+		CodebookFrequencies.Variable fewChoices = variable("fewChoices", 3, 17);
+		fewChoices.choices = new ArrayList<> ();
+		fewChoices.choices.add(choice("a", 2));
+		fewChoices.choices.add(choice("b", 1));
+		fewChoices.other = 0L;
+		CodebookFrequencies fr2 = new CodebookFrequencies();
+		CodebookFrequencies.Form f2 = new CodebookFrequencies.Form();
+		f2.rows = 20;
+		f2.variables.add(fewChoices);
+		fr2.forms.add(f2);
+		CodebookFrequencyManager.hideSmall(fr2);
+		check("choices of a few answered hidden", FEW + "," + FEW, fewChoices.choices.get(0).count + "," + fewChoices.choices.get(1).count);
+		check("missing of a few answered hidden", CodebookFrequencies.HIDDEN, (long) fewChoices.missing);
+
+		CodebookFrequencies tiny = new CodebookFrequencies();
+		tiny.records = 2;
+		tiny.latest = "2026-12-03 10:00";
+		CodebookFrequencyManager.hideSmall(tiny);
+		check("few records hidden", FEW, tiny.records);
+		check("latest of a few records hidden", null, tiny.latest);
+	}
+
+	static CodebookFrequencies.Variable variable(String name, long answered, long missing) {
+		CodebookFrequencies.Variable v = new CodebookFrequencies.Variable();
+		v.name = name;
+		v.answered = answered;
+		v.missing = missing;
+		return v;
+	}
+
+	static CodebookFrequencies.Choice choice(String value, long count) {
+		CodebookFrequencies.Choice c = new CodebookFrequencies.Choice();
+		c.value = value;
+		c.count = count;
+		c.percent = 50.0;
+		return c;
 	}
 
 	static void check(String what, Object expected, Object actual) {

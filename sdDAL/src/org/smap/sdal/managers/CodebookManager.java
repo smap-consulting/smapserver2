@@ -84,6 +84,14 @@ public class CodebookManager {
 		this.tz = (tz == null) ? "UTC" : tz;
 	}
 
+	public ResourceBundle getLocalisation() {
+		return localisation;
+	}
+
+	public String getTz() {
+		return tz;
+	}
+
 	/*
 	 * Get the codebook for a survey
 	 */
@@ -865,6 +873,14 @@ public class CodebookManager {
 	 */
 	public ArrayList<CodebookExportFile> getExportFiles(Connection sd, Connection cResults, Codebook cb,
 			String user, boolean superUser) throws Exception {
+		return buildExportFiles(cb, getColumns(sd, cResults, cb, user, superUser));
+	}
+
+	/*
+	 * The columns of each form that the user can see, as the csv export gets them, by form id
+	 */
+	public HashMap<Integer, ArrayList<TableColumn>> getColumns(Connection sd, Connection cResults, Codebook cb,
+			String user, boolean superUser) throws Exception {
 
 		HashMap<Integer, ArrayList<TableColumn>> columns = new HashMap<> ();
 		boolean first = true;
@@ -902,7 +918,7 @@ public class CodebookManager {
 			columns.put(f.formId, cols);
 			first = false;
 		}
-		return buildExportFiles(cb, columns);
+		return columns;
 	}
 
 	/*
