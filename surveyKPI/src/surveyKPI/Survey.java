@@ -141,6 +141,11 @@ public class Survey extends Application {
 		if(type == null) {
 			type = "xml";
 		}
+		// The type is part of the file name, so only the types that are downloaded here are allowed
+		if(!type.equals("xml") && !type.equals("xlsx") && !type.equals("xls") && !type.equals("codebook")) {
+			SDDataSource.closeConnection(connectionString, sd);
+			return Response.status(Response.Status.BAD_REQUEST).entity("Invalid type").build();
+		}
 
 		PreparedStatement pstmt = null;
 		try {
@@ -243,26 +248,14 @@ public class Survey extends Application {
 				try {  		
 					int code = 0;
 					if(type.equals("codebook")) {
+						// The file and language are passed as separate arguments, not through a shell
 						String scriptPath = basePath + "_bin" + File.separator + "gettemplate.sh";
-						Process proc = Runtime.getRuntime().exec(new String [] {"/bin/sh", "-c", scriptPath + " " + sourceName +
-								" " + language
-								+ " >> /var/log/subscribers/attachments.log 2>&1"});
-						code = proc.waitFor();
+						ProcessBuilder pb = new ProcessBuilder(scriptPath, sourceName, String.valueOf(language));
+						pb.redirectErrorStream(true);
+						pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File("/var/log/subscribers/attachments.log")));
+						code = pb.start().waitFor();
 						if(code > 0) {
-							int len;
-							if ((len = proc.getErrorStream().available()) > 0) {
-								byte[] buf = new byte[len];
-								proc.getErrorStream().read(buf);
-								log.info("Error: generating codebook");
-								log.info("Command error:\t\"" + new String(buf) + "\"");
-							}
-						} else {
-							int len;
-							if ((len = proc.getInputStream().available()) > 0) {
-								byte[] buf = new byte[len];
-								proc.getInputStream().read(buf);
-								log.info("Completed codebook process:\t\"" + new String(buf) + "\"");
-							}
+							log.info("Error: generating codebook, exit code " + code);
 						}
 					}
 
@@ -277,7 +270,7 @@ public class Survey extends Application {
 
 				} catch (Exception e) {
 					log.log(Level.SEVERE, "", e);
-					response = Response.serverError().entity("<h1>Error retrieving " + type + " file</h1><p>" + e.getMessage() + "</p>").build();
+					response = Response.serverError().entity("Error retrieving file").build();
 				}
 			} else {
 				response = Response.serverError().entity("Invalid survey name: " + sourceName).build();
