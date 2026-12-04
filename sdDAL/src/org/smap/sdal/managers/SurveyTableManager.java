@@ -1123,7 +1123,7 @@ public class SurveyTableManager {
 				sqlBuild.append(" limit ").append(maxRecords);
 			}
 
-			String sql = sqlBuild.toString();					// Escape quotes when passing sql to psql
+			String sql = sqlBuild.toString();
 			String sqlNoEscapes = sql.replace("\\", "");		// Remove escaping of quotes when used in prepared statement
 
 			if(sqlDef.colNames.size() == 0) {
@@ -1328,8 +1328,9 @@ public class SurveyTableManager {
 				
 			} else {
 				// Use PSQL to generate the file as it is faster
+				// The sql is passed to the script as an argument, not through a shell, so it does not need the escapes
 				int code = 0;
-				pstmtData = cResults.prepareStatement(sql);
+				pstmtData = cResults.prepareStatement(sqlNoEscapes);
 				
 				setParameters(pstmtData, cur, rfArray, userIdent, tz);
 				
@@ -1338,28 +1339,9 @@ public class SurveyTableManager {
 				if(idx >= 0) {
 					filePath = filePath.substring(0, idx);		// remove extension as it is added by the script
 				}
-				String scriptPath = basePath + "_bin" + File.separator + "getshape.sh";
-				String[] cmd = { "/bin/sh", "-c",
-						scriptPath + " results linked " + "\"" + GeneralUtilityMethods.interpolateSql(sql, sqlDef.calcArray, cur, rfArray, userIdent, tz, refFilterFrag) + "\" "
-								+ filePath + " csvnozip" };
-				log.fine("Getting linked data: " + cmd[2]);
-				Process proc = Runtime.getRuntime().exec(cmd);
-				code = proc.waitFor();
-				if(code > 0) {
-					int len;
-					if ((len = proc.getErrorStream().available()) > 0) {
-						byte[] buf = new byte[len];
-						proc.getErrorStream().read(buf);
-						log.fine("Command error:\t\"" + new String(buf) + "\"");
-					}
-				} else {
-					int len;
-					if ((len = proc.getInputStream().available()) > 0) {
-						byte[] buf = new byte[len];
-						proc.getInputStream().read(buf);
-						log.fine("Completed getshape process:\t\"" + new String(buf) + "\"");
-					}
-				}
+				code = GeneralUtilityMethods.runGetshape(basePath, "results", "linked",
+						GeneralUtilityMethods.interpolateSql(sqlNoEscapes, sqlDef.calcArray, cur, rfArray, userIdent, tz, refFilterFrag),
+						filePath, "csvnozip");
 			}
 			status = true;
 

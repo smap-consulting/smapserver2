@@ -109,29 +109,8 @@ public class ExportSurveyLocation extends Application {
 				log.info("Table: " + targetTable);
 				log.info("SQL: " + sql);
 				int code = 0;
-				String scriptPath = basePath + "_bin" + File.separator + "getshape.sh";
-				Process proc = Runtime.getRuntime().exec(new String [] {"/bin/sh", "-c", scriptPath + " " + 
-						database_name + " " +
-						targetTable + " " +
-						"\"" + sql + "\" " +
-        				filepath + 
-        				" " + format});
-				code = proc.waitFor();
-				if(code > 0) {
-					int len;
-					if ((len = proc.getErrorStream().available()) > 0) {
-						byte[] buf = new byte[len];
-						proc.getErrorStream().read(buf);
-						log.info("Command error:\t\"" + new String(buf) + "\"");
-					}
-				} else {
-					int len;
-					if ((len = proc.getInputStream().available()) > 0) {
-						byte[] buf = new byte[len];
-						proc.getInputStream().read(buf);
-						log.info("Completed getshape process:\t\"" + new String(buf) + "\"");
-					}
-				}
+				code = GeneralUtilityMethods.runGetshape(basePath, database_name, targetTable,
+						sql, filepath, format);
 					
 	            log.info("Process exitValue: " + code);
 	        		

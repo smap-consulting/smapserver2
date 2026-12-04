@@ -14,6 +14,7 @@ import java.math.BigInteger;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -684,13 +685,21 @@ public class GeneralUtilityMethods {
 			return srcName.substring(4);
 		}
 		
+		// The name comes from the submission, it must be a file in the submission's folder
+		if(srcName.contains("/") || srcName.contains("\\") || srcName.contains("\0")
+				|| srcName.equals(".") || srcName.equals("..")) {
+			log.info("Error: attachment name is not a file name: " + srcName);
+			return null;
+		}
+
 		String value = null;
 		String srcExt = "";
 		String srcBase = srcName;
 
 		int idx = srcName.lastIndexOf('.');
 		if (idx > 0) {
-			srcExt = srcName.substring(idx + 1);
+			// Only letters and digits are kept in the extension, it is part of the stored file's name
+			srcExt = srcName.substring(idx + 1).replaceAll("[^A-Za-z0-9]", "");
 			srcBase = srcName.substring(0, idx);
 		} else {
 			log.fine("Error: attachment without extension: " + srcName);
@@ -751,20 +760,46 @@ public class GeneralUtilityMethods {
 	}
 	
 	/*
+	 * Run getshape.sh to write the results of a query to a file
+	 * Each value, including the sql, is passed as its own argument, not through a shell
+	 * Returns the exit code of the script
+	 */
+	public static int runGetshape(String basePath, String database, String table, String sql,
+			String filePath, String format) throws IOException, InterruptedException {
+
+		String scriptPath = basePath + "_bin" + File.separator + "getshape.sh";
+		ProcessBuilder pb = new ProcessBuilder(scriptPath, database, table, sql, filePath, format);
+		pb.redirectErrorStream(true);
+		Process proc = pb.start();
+		String output;
+		try (InputStream is = proc.getInputStream()) {
+			output = new String(is.readAllBytes(), StandardCharsets.UTF_8);	// Read it all so the script cannot block on a full pipe
+		}
+		int code = proc.waitFor();
+		if(code > 0) {
+			log.info("Error: getshape exit code " + code + ": " + output);
+		} else {
+			log.fine("Completed getshape process: " + output);
+		}
+		return code;
+	}
+
+	/*
 	 * Create thumbnails, reformat video files etc
 	 */
-	private static void processAttachment(Connection sd, String fileName, String destDir, String contentType, 
+	private static void processAttachment(Connection sd, String fileName, String destDir, String contentType,
 			String ext, String basePath, int oId) {
 
 		// note this function is called from subscriber hence can echo to the attachments log
-		String scriptPath = basePath + "_bin" + File.separator + "processAttachment.sh ";
-		String cmd = scriptPath + fileName + " " + destDir + " \"" + contentType + "\" " + ext
-				+ " >> /var/log/subscribers/attachments.log 2>&1";
-		// log.fine("Exec: " + cmd);
+		String scriptPath = basePath + "_bin" + File.separator + "processAttachment.sh";
 		try {
 
-			Process proc = Runtime.getRuntime().exec(new String[] { "/bin/sh", "-c", cmd });
-			proc.waitFor();	// Wait for this to finish so the thumbnails have been created before sending to S3
+			// Each value is passed as its own argument, not through a shell
+			ProcessBuilder pb = new ProcessBuilder(scriptPath, fileName, destDir,
+					contentType == null ? "" : contentType, ext);
+			pb.redirectErrorStream(true);
+			pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File("/var/log/subscribers/attachments.log")));
+			pb.start().waitFor();	// Wait for this to finish so the thumbnails have been created before sending to S3
 			
 			/*
 			 * Send files to S3

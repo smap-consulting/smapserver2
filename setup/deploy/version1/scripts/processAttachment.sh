@@ -5,7 +5,7 @@ if [ $# -lt "4" ]; then
 fi
 
 echo "================================================="
-echo "processing $0 $1 $2 $3 $4" 
+echo "processing $0 $1 $2 $3 $4"
 
 filename=$1
 destdir=$2
@@ -28,11 +28,12 @@ fi
 im=`command -v magick || echo convert`
 
 # If content type is "image" create a thumbnail
-type=`echo $contenttype | cut -c 1-5`
+# The values are used as single arguments throughout, never run through a shell
+type=`printf '%s' "$contenttype" | cut -c 1-5`
 if [ x"$type" = ximage ]; then
 	echo "--------------------------------------"
 	echo "Creating thumbnails $destthumbnail from $destfile"
-	rm -f $destthumbnail
+	rm -f "$destthumbnail"
 
 	# The iText hack flattens transparency so PDF reports render correctly, and
 	# the exiftool calls exist only to restore the exif that convert strips.
@@ -41,25 +42,25 @@ if [ x"$type" = ximage ]; then
 	# and -auto-orient bakes the exif rotation into the thumbnail pixels so the
 	# orientation tag no longer has to be copied back in. That drops two convert
 	# passes and two exiftool processes per photo, on the submission thread.
-	case `echo $ext | tr A-Z a-z` in
+	case `printf '%s' "$ext" | tr A-Z a-z` in
 	jpg|jpeg)
 		echo "$ext needs no iText hack or exif copy, orienting thumbnail in place"
-		sh -c "$im $destfile -auto-orient -thumbnail 100 -background white -alpha remove $destthumbnail"
+		"$im" "$destfile" -auto-orient -thumbnail 100 -background white -alpha remove "$destthumbnail"
 		;;
 	*)
-		sh -c "$im $destfile -thumbnail 100 -background white -alpha remove $destthumbnail"
+		"$im" "$destfile" -thumbnail 100 -background white -alpha remove "$destthumbnail"
 
 		if [ -n "$exiftool" ]; then
 			echo "Preserve exif data in thumbnail"
-			sh -c "$exiftool -overwrite_original_in_place -tagsFromFile $destfile $destthumbnail"
+			"$exiftool" -overwrite_original_in_place -tagsFromFile "$destfile" "$destthumbnail"
 		fi
 
 		echo "processing image file for iText hack also set background white"
-		sh -c "$im $destfile -background white -alpha remove $destfile"
+		"$im" "$destfile" -background white -alpha remove "$destfile"
 
 		if [ -n "$exiftool" ]; then
 			echo "Preserving exif data in main file"
-			sh -c "$exiftool -overwrite_original_in_place -tagsFromFile $destthumbnail $destfile"
+			"$exiftool" -overwrite_original_in_place -tagsFromFile "$destthumbnail" "$destfile"
 		fi
 		;;
 	esac
@@ -69,7 +70,7 @@ fi
 if [ x"$type" = xvideo ]; then
 	echo "--------------------------------------"
 	echo "Creating thumbnails $destthumbnail from $destfile"
-	rm -f $destthumbnail
-	sh -c "ffmpeg -i $destfile -vf scale=-1:100  $destthumbnail"
+	rm -f "$destthumbnail"
+	ffmpeg -i "$destfile" -vf scale=-1:100 "$destthumbnail"
 fi
 
