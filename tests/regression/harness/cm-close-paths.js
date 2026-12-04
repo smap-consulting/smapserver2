@@ -24,6 +24,7 @@ if (CONFIG.part === 'setup') {
 		const err = await setCase(a.id, { ...T.survey.caseSettings, multipleAssignees: false });
 		check('case settings', !err, err);
 		result.state = { a, b };
+		await closeMyOpenCases(a, 'cp_status', 'closed', 'my cases');
 	}
 } else if (CONFIG.part === 'console') {
 	const { a } = S, r = inst('c1');

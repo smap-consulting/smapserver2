@@ -18,6 +18,7 @@ if (CONFIG.part === 'setup') {
 	const tg = s ? await ensureTaskGroup({ task_group_name: T.taskGroup }) : null;
 	check('task group', tg, tg);
 	result.state = { s, tg, meId: await userId(me) };
+	if (tg) await clearTasks(tg, 'tasks');
 } else if (CONFIG.part === 'offered') {
 	const t = await offer('offered', true), n = await offer('not offered', false);
 	const d = t ? await onMine(t.id) : null;

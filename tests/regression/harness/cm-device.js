@@ -21,6 +21,7 @@ if (CONFIG.part === 'setup') {
 		const both = (await surveyList()).filter(s => s.id === a.id || s.id === b.id);
 		check('both are data surveys', both.length === 2 && both.every(s => s.dataSurvey !== false), both.map(s => s.displayName + ' ' + s.dataSurvey).join(', '));
 		result.state = { a, b };
+		await closeMyOpenCases(a, 'dv_status', 'closed', 'my cases');
 	}
 } else if (CONFIG.part === 'listed') {
 	const { a, b } = S;
