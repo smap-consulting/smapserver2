@@ -11,6 +11,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Type;
 import java.math.BigInteger;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -743,7 +745,7 @@ public class GeneralUtilityMethods {
 				}
 			} else if(srcUrl != null) {
 				// log.fine("Processing url attachment: " + srcUrl + " as " + dstPathFile);
-				FileUtils.copyURLToFile(new URL(srcUrl), dstPathFile);
+				copyPublicUrlToFile(srcUrl, dstPathFile);
 			}
 			processAttachment(sd, dstName, dstDir, contentType, srcExt, basePath, oId);
 
@@ -759,6 +761,51 @@ public class GeneralUtilityMethods {
 		return value;
 	}
 	
+	/*
+	 * Download media from a link in imported data
+	 * Only http and https links to hosts outside this server's network are fetched
+	 * Redirects are followed here so that each new host is checked as well
+	 */
+	private static void copyPublicUrlToFile(String urlString, File dest) throws IOException {
+		URL url = new URL(urlString);
+		for(int redirects = 0; redirects <= 5; redirects++) {
+			String protocol = url.getProtocol();
+			if(!protocol.equals("http") && !protocol.equals("https")) {
+				throw new IOException("Media link is not http or https");
+			}
+			for(InetAddress address : InetAddress.getAllByName(url.getHost())) {
+				if(CimdFetcher.isInternal(address)) {
+					throw new IOException("Media link is to an address inside this network");
+				}
+			}
+			HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+			conn.setInstanceFollowRedirects(false);
+			conn.setConnectTimeout(10000);
+			conn.setReadTimeout(60000);
+			int status = conn.getResponseCode();
+			if(status >= 300 && status < 400) {
+				String location = conn.getHeaderField("Location");
+				conn.disconnect();
+				if(location == null) {
+					throw new IOException("Media link redirect without a location");
+				}
+				url = new URL(url, location);
+				continue;
+			}
+			if(status != HttpURLConnection.HTTP_OK) {
+				conn.disconnect();
+				throw new IOException("Media link returned status " + status);
+			}
+			try (InputStream is = conn.getInputStream()) {
+				FileUtils.copyInputStreamToFile(is, dest);
+			} finally {
+				conn.disconnect();
+			}
+			return;
+		}
+		throw new IOException("Media link has too many redirects");
+	}
+
 	/*
 	 * Run getshape.sh to write the results of a query to a file
 	 * Each value, including the sql, is passed as its own argument, not through a shell

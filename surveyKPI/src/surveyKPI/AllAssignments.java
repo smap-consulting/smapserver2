@@ -1083,12 +1083,20 @@ public class AllAssignments extends Application {
 				ZipInputStream zis = new ZipInputStream(new FileInputStream(savedFile));
 				ZipEntry ze = null;
 				byte[] buffer = new byte[1024];
+				String zipFolderCanonical = zipFolder.getCanonicalPath() + File.separator;
 				while((ze = zis.getNextEntry()) != null) {
 					String zFileName = ze.getName();
 					if(!zFileName.startsWith("__MAC")) {	// Files added by macintosh zip utility
 
 						log.info("File in zip: " + ze.getName());
 						File zFile = new File(zipFolderPath + File.separator + zFileName);
+
+						// Every file in the zip must be extracted inside the folder created for it
+						if(!zFile.getCanonicalPath().startsWith(zipFolderCanonical)) {
+							zis.close();
+							log.info("Error: zip entry outside the extraction folder: " + zFileName);
+							throw new ApplicationException("Invalid file name in zip file");
+						}
 
 						new File(zFile.getParent()).mkdirs();	// Make sure path is complete 
 

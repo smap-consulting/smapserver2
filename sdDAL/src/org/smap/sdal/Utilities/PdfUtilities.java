@@ -189,6 +189,10 @@ public class PdfUtilities {
 			ad.setLayout(PushbuttonField.LAYOUT_ICON_ONLY);
 			ad.setProportionalIcon(!stretch);
 			try {
+				// The value comes from the record, it must be a path to media under the base path
+				if(value == null || value.contains("..") || value.contains("\\") || value.contains("\0")) {
+					throw new Exception("Invalid media path");
+				}
 				File f = new File(basePath + "/" + value);
 				if(f.exists()) {
 					ad.setImage(createImage(basePath + "/" + value));

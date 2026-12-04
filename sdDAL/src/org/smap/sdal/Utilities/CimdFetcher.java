@@ -155,7 +155,7 @@ public class CimdFetcher {
 		return url;
 	}
 
-	private static boolean isInternal(InetAddress a) {
+	static boolean isInternal(InetAddress a) {		// Also used by GeneralUtilityMethods for media fetched from a link
 		return a.isAnyLocalAddress()
 				|| a.isLoopbackAddress()
 				|| a.isLinkLocalAddress()

@@ -90,11 +90,14 @@ public class ExportSurveyLocation extends Application {
 				String sql = null;
 				
 				if(type.equals("trail")) {
+					// Only the trails of users in the requesting user's organisation
+					int oId = GeneralUtilityMethods.getOrganisationId(connectionSD, request.getRemoteUser());
 					targetTable = "user_trail";
 					sql = "select u.name, ut.device_id, timezone('UTC', ut.event_time), " +
 							" ut.the_geom as the_geom " +		// keep this
 							" from users u, user_trail ut " +
 							" where u.id = ut.u_id " +
+							" and u.o_id = " + oId +
 							" order by ut.id asc";
 				} else if(type.equals("event")) {
 					targetTable = "task_completion";
