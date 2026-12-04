@@ -973,7 +973,10 @@ public class AllAssignments extends Application {
 						}
 						preloads = GeneralUtilityMethods.getPreloads(sd, sId);
 					} else if(item.getFieldName().equals("clear_existing")) {
-						clear_existing = true;
+						// The console's checkbox sends "clear_existing" only when it is ticked, so "false" must not clear
+						String v = item.getString();
+						clear_existing = v != null && (v.equals("clear_existing") || v.equalsIgnoreCase("true")
+								|| v.equalsIgnoreCase("on") || v.equalsIgnoreCase("yes"));
 					} else if(item.getFieldName().equals("import_source")) {
 						importSource = item.getString();
 					} else if(item.getFieldName().equals("import_form")) {
