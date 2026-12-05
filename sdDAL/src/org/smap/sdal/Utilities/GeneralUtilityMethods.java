@@ -11,9 +11,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Type;
 import java.math.BigInteger;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -696,13 +699,21 @@ public class GeneralUtilityMethods {
 			return srcName.substring(4);
 		}
 		
+		// The name comes from the submission, it must be a file in the submission's folder
+		if(srcName.contains("/") || srcName.contains("\\") || srcName.contains("\0")
+				|| srcName.equals(".") || srcName.equals("..")) {
+			log.info("Error: attachment name is not a file name: " + srcName);
+			return null;
+		}
+
 		String value = null;
 		String srcExt = "";
 		String srcBase = srcName;
 
 		int idx = srcName.lastIndexOf('.');
 		if (idx > 0) {
-			srcExt = srcName.substring(idx + 1);
+			// Only letters and digits are kept in the extension, it is part of the stored file's name
+			srcExt = srcName.substring(idx + 1).replaceAll("[^A-Za-z0-9]", "");
 			srcBase = srcName.substring(0, idx);
 		} else {
 			log.fine("Error: attachment without extension: " + srcName);
@@ -746,7 +757,7 @@ public class GeneralUtilityMethods {
 				}
 			} else if(srcUrl != null) {
 				// log.fine("Processing url attachment: " + srcUrl + " as " + dstPathFile);
-				FileUtils.copyURLToFile(new URL(srcUrl), dstPathFile);
+				copyPublicUrlToFile(srcUrl, dstPathFile);
 			}
 			processAttachment(sd, dstName, dstDir, contentType, srcExt, basePath, oId);
 
@@ -763,20 +774,91 @@ public class GeneralUtilityMethods {
 	}
 	
 	/*
+	 * Download media from a link in imported data
+	 * Only http and https links to hosts outside this server's network are fetched
+	 * Redirects are followed here so that each new host is checked as well
+	 */
+	private static void copyPublicUrlToFile(String urlString, File dest) throws IOException {
+		URL url = new URL(urlString);
+		for(int redirects = 0; redirects <= 5; redirects++) {
+			String protocol = url.getProtocol();
+			if(!protocol.equals("http") && !protocol.equals("https")) {
+				throw new IOException("Media link is not http or https");
+			}
+			for(InetAddress address : InetAddress.getAllByName(url.getHost())) {
+				if(CimdFetcher.isInternal(address)) {
+					throw new IOException("Media link is to an address inside this network");
+				}
+			}
+			HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+			conn.setInstanceFollowRedirects(false);
+			conn.setConnectTimeout(10000);
+			conn.setReadTimeout(60000);
+			int status = conn.getResponseCode();
+			if(status >= 300 && status < 400) {
+				String location = conn.getHeaderField("Location");
+				conn.disconnect();
+				if(location == null) {
+					throw new IOException("Media link redirect without a location");
+				}
+				url = new URL(url, location);
+				continue;
+			}
+			if(status != HttpURLConnection.HTTP_OK) {
+				conn.disconnect();
+				throw new IOException("Media link returned status " + status);
+			}
+			try (InputStream is = conn.getInputStream()) {
+				FileUtils.copyInputStreamToFile(is, dest);
+			} finally {
+				conn.disconnect();
+			}
+			return;
+		}
+		throw new IOException("Media link has too many redirects");
+	}
+
+	/*
+	 * Run getshape.sh to write the results of a query to a file
+	 * Each value, including the sql, is passed as its own argument, not through a shell
+	 * Returns the exit code of the script
+	 */
+	public static int runGetshape(String basePath, String database, String table, String sql,
+			String filePath, String format) throws IOException, InterruptedException {
+
+		String scriptPath = basePath + "_bin" + File.separator + "getshape.sh";
+		ProcessBuilder pb = new ProcessBuilder(scriptPath, database, table, sql, filePath, format);
+		pb.redirectErrorStream(true);
+		Process proc = pb.start();
+		String output;
+		try (InputStream is = proc.getInputStream()) {
+			output = new String(is.readAllBytes(), StandardCharsets.UTF_8);	// Read it all so the script cannot block on a full pipe
+		}
+		int code = proc.waitFor();
+		if(code > 0) {
+			log.info("Error: getshape exit code " + code + ": " + output);
+		} else {
+			log.fine("Completed getshape process: " + output);
+		}
+		return code;
+	}
+
+	/*
 	 * Create thumbnails, reformat video files etc
 	 */
-	private static void processAttachment(Connection sd, String fileName, String destDir, String contentType, 
+	private static void processAttachment(Connection sd, String fileName, String destDir, String contentType,
 			String ext, String basePath, int oId) {
 
 		// note this function is called from subscriber hence can echo to the attachments log
-		String scriptPath = basePath + "_bin" + File.separator + "processAttachment.sh ";
-		String cmd = scriptPath + fileName + " " + destDir + " \"" + contentType + "\" " + ext
-				+ " >> /var/log/subscribers/attachments.log 2>&1";
-		// log.fine("Exec: " + cmd);
+		String scriptPath = basePath + "_bin" + File.separator + "processAttachment.sh";
 		try {
 
-			Process proc = Runtime.getRuntime().exec(new String[] { "/bin/sh", "-c", cmd });
-			proc.waitFor();	// Wait for this to finish so the thumbnails have been created before sending to S3
+			// Each value is passed as its own argument, not through a shell
+			ProcessBuilder pb = new ProcessBuilder(scriptPath, fileName, destDir,
+					contentType == null ? "" : contentType, ext);
+			pb.redirectErrorStream(true);
+			pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File("/var/log/subscribers/attachments.log")));
+			pb.start().waitFor();	// Wait for this to finish so the thumbnails have been created before sending to S3
 			
 			/*
 			 * Send files to S3

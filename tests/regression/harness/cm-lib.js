@@ -220,6 +220,26 @@ async function taskList(tgId, opts) {
 const taskNamed = async (tgId, name) => (await taskList(tgId)).filter(t => t.name === name);
 // tasks are [{taskId, assignmentId}], as the task management page selects them
 const bulk = (tgId, action, tasks, extra) => post('/surveyKPI/tasks/bulk/' + CONFIG.project + '/' + tgId, { tasks: { action, tasks, ...(extra || {}) } });
+// Tasks earlier runs left in a test's own group, deleted before a run makes its own.  They are on the user's
+// task list, which holds only as many as the organisation allows, so enough of them push other tasks off it
+async function clearTasks(tgId, what) {
+	const ts = (await taskList(tgId)).filter(t => t.status !== 'cancelled' && t.status !== 'deleted');
+	if (ts.length) {
+		const r = await bulk(tgId, 'delete', ts.map(t => ({ taskId: t.id, assignmentId: t.a_id })));
+		check(what + ': ' + ts.length + ' left by earlier runs deleted', r.ok, r.status);
+	}
+}
+// Cases earlier runs left open with the user in a test's own survey, closed for the same reason
+async function closeMyOpenCases(s, statusQuestion, closedValue, what) {
+	let n = 0, ok = true;
+	for (const r of await records(s.ident)) {
+		if (!closedAt(r) && ownersOf(r).includes(CONFIG.user)) {
+			const u = await consoleUpdate(s.id, s.group, pick(r, 'instanceid') || pick(r, 'uuid'), [{ name: statusQuestion, value: closedValue }]);
+			n++; ok = ok && u.ok;
+		}
+	}
+	if (n) check(what + ': ' + n + ' closed', ok);
+}
 // What a device sends back with its changes, as FieldTask does on refresh
 async function deviceSends(taskAssignments) {
 	const key = (await getJson('/surveyKPI/login/key?form=user')).key;

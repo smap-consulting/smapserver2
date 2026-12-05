@@ -19,6 +19,7 @@ if (CONFIG.part === 'setup') {
 				blank: true, prepopulate: false, update_results: false, filter, add_current: false, add_future: true, complete_all: false, assign_auto: false,
 				taskStart: -1, ...T.rule, emailDetails: { subject: '', content: '' } });
 			check(g.name, groups[g.name], groups[g.name]);
+			if (groups[g.name]) await clearTasks(groups[g.name], g.name + ': tasks');
 			const d = groups[g.name] ? await getJson('/surveyKPI/tasks/taskgroup/details/' + groups[g.name]) : {};
 			check(g.name + ': rule on the source survey', d.source_s_id === src.id && d.target_s_id === tgt.id, JSON.stringify(d).slice(0, 100));
 		}

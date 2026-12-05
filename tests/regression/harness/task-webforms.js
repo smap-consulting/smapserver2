@@ -18,6 +18,7 @@ if (CONFIG.part === 'setup') {
 	const tg = s ? await ensureTaskGroup({ task_group_name: T.taskGroup }) : null;
 	const meId = await userId(me);
 	result.state = { s, tg, meId };
+	if (tg) await clearTasks(tg, 'tasks');
 	if (tg) {
 		for (const [label, props] of [['assigned', { assignee: meId }], ['offered', { assignee: 0, assign_auto: true }], ['reject', { assignee: meId }], ['persist', { assignee: meId, repeat: true }]]) {
 			const r = await saveTask(tg, { name: name(label), form_id: s.id, from: utc(Date.now() + 3600e3), ...props });

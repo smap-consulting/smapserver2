@@ -973,7 +973,10 @@ public class AllAssignments extends Application {
 						}
 						preloads = GeneralUtilityMethods.getPreloads(sd, sId);
 					} else if(item.getFieldName().equals("clear_existing")) {
-						clear_existing = true;
+						// The console's checkbox sends "clear_existing" only when it is ticked, so "false" must not clear
+						String v = item.getString();
+						clear_existing = v != null && (v.equals("clear_existing") || v.equalsIgnoreCase("true")
+								|| v.equalsIgnoreCase("on") || v.equalsIgnoreCase("yes"));
 					} else if(item.getFieldName().equals("import_source")) {
 						importSource = item.getString();
 					} else if(item.getFieldName().equals("import_form")) {
@@ -1083,12 +1086,20 @@ public class AllAssignments extends Application {
 				ZipInputStream zis = new ZipInputStream(new FileInputStream(savedFile));
 				ZipEntry ze = null;
 				byte[] buffer = new byte[1024];
+				String zipFolderCanonical = zipFolder.getCanonicalPath() + File.separator;
 				while((ze = zis.getNextEntry()) != null) {
 					String zFileName = ze.getName();
 					if(!zFileName.startsWith("__MAC")) {	// Files added by macintosh zip utility
 
 						log.info("File in zip: " + ze.getName());
 						File zFile = new File(zipFolderPath + File.separator + zFileName);
+
+						// Every file in the zip must be extracted inside the folder created for it
+						if(!zFile.getCanonicalPath().startsWith(zipFolderCanonical)) {
+							zis.close();
+							log.info("Error: zip entry outside the extraction folder: " + zFileName);
+							throw new ApplicationException("Invalid file name in zip file");
+						}
 
 						new File(zFile.getParent()).mkdirs();	// Make sure path is complete 
 
@@ -1364,119 +1375,6 @@ public class AllAssignments extends Application {
 		return response;
 	}
 
-	/*
-	 * Update the task properties
-	 * Keep in version 16.04+
-	 */
-	@POST
-	@Path("/properties")
-	public Response updateTaskProperties(@Context HttpServletRequest request) { 
-
-		// Check for Ajax and reject if not
-		if (!"XMLHttpRequest".equals(request.getHeader("X-Requested-With")) ){
-			log.info("Error: Non ajax request");
-	        throw new AuthorisationException();   
-		} 
-		
-		Response response = null;
-		String dbConnectionTitle = "surveyKPI-AllAssignments- Update task properties";
-
-		log.info("Updating task properties");	
-
-		// Authorisation - Access
-		Connection sd = SDDataSource.getConnection(dbConnectionTitle);
-		a.isAuthorised(sd, request, request.getRemoteUser());
-		// End role based authorisation - Check access to the requested survey once the survey id has been extracted
-
-		DiskFileItemFactory  fileItemFactory = DiskFileItemFactory.builder().get();	
-		JakartaServletFileUpload uploadHandler = new JakartaServletFileUpload(fileItemFactory);
-
-		PreparedStatement pstmtUpdate = null;
-
-
-		int taskId = 0;
-		String taskTitle = null;
-		boolean repeat = false;
-		Timestamp scheduleAt = null;
-		String locationTrigger = null;
-
-		try {
-
-			// Get the users locale
-			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
-			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
-
-			
-			// Get the items from the multi part mime
-			List<?> items = uploadHandler.parseRequest(request);
-			Iterator<?> itr = items.iterator();
-			while(itr.hasNext()) {
-				FileItem item = (FileItem) itr.next();
-
-				if(item.isFormField()) {
-					log.info("Form field:" + item.getFieldName() + " - " + item.getString());
-
-					if(item.getFieldName().equals("taskid")) {
-						taskId = Integer.parseInt(item.getString());	
-					} if(item.getFieldName().equals("taskTitle")) {
-						taskTitle = item.getString();	
-					} else if(item.getFieldName().equals("repeat")) {
-						repeat = true;	
-					} else if(item.getFieldName().equals("scheduleAtUTC")) {
-						scheduleAt = Timestamp.valueOf(item.getString());	
-					} else if(item.getFieldName().equals("location_trigger")) {
-						locationTrigger = item.getString();	
-						if(locationTrigger != null && locationTrigger.equals("-1")) {
-							locationTrigger = null;
-						}
-					}
-
-				} else if(!item.isFormField()) {
-					// Handle Uploaded file
-					log.info("Field Name = "+item.getFieldName()+
-							", File Name = "+item.getName()+
-							", Content type = "+item.getContentType()+
-							", File Size = "+item.getSize());		
-				}
-
-			}
-
-			String sqlUpdate = "update tasks set repeat = ?, "
-					+ "schedule_at = ?, "
-					+ "location_trigger = ?,  "
-					+ "title = ? where id = ?;";
-			pstmtUpdate = sd.prepareStatement(sqlUpdate);
-			pstmtUpdate.setBoolean(1, repeat);
-			pstmtUpdate.setTimestamp(2, scheduleAt);
-			pstmtUpdate.setString(3, locationTrigger);
-			pstmtUpdate.setString(4, HtmlSanitise.checkCleanName(taskTitle, localisation));
-			pstmtUpdate.setInt(5, taskId);
-
-			log.info("SQL Update properties: " + pstmtUpdate.toString());
-			pstmtUpdate.executeUpdate();
-
-		} catch (AuthorisationException e) {
-			log.log(Level.SEVERE,"", e);
-			response = Response.status(Status.FORBIDDEN).entity("Cannot update properties for this task").build();
-
-		} catch (NotFoundException e) {
-			log.log(Level.SEVERE,"", e);
-			throw new NotFoundException();
-
-		} catch (Exception e) {
-			response = Response.status(Status.INTERNAL_SERVER_ERROR).entity(e.getMessage()).build();
-
-			log.log(Level.SEVERE,"", e);
-
-		} finally {
-			try {if (pstmtUpdate != null) {pstmtUpdate.close();}} catch (SQLException e) {}
-			SDDataSource.closeConnection(dbConnectionTitle, sd);
-
-		}
-
-		return response;
-	}
-	
 	/*
 	 * Delete task group
 	 * This web service takes no account of tasks that have already been assigned

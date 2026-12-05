@@ -436,36 +436,8 @@ public class ExportSurveyMisc extends Application {
 				boolean split_locn = false;						// TODO
 				
 				if(fastExport) {
-					String scriptPath = basePath + "_bin" + File.separator + "getshape.sh";
-					Process proc = Runtime.getRuntime().exec(new String [] {"/bin/sh", "-c", scriptPath + " " + 
-							database_name + " " +
-							targetForm.table + " " +
-							"\"" + sqlDesc.sql + "\" " +
-							filepath + 
-							" " + modifiedFormat});
-					code = proc.waitFor();
-					if(code > 0) {
-						int len;
-						if ((len = proc.getErrorStream().available()) > 0) {
-							byte[] buf = new byte[len];
-							proc.getErrorStream().read(buf);
-							log.info("Command error:\t\"" + new String(buf) + "\"");
-						}
-					} else {
-						int len;
-						
-						if ((len = proc.getErrorStream().available()) > 0) {
-							byte[] buf = new byte[len];
-							proc.getErrorStream().read(buf);
-							log.info("Command error:\t\"" + new String(buf) + "\"");
-						}
-						
-						if ((len = proc.getInputStream().available()) > 0) {
-							byte[] buf = new byte[len];
-							proc.getInputStream().read(buf);
-							log.info("Completed getshape process:\t\"" + new String(buf) + "\"");
-						}
-					}
+					code = GeneralUtilityMethods.runGetshape(basePath, database_name, targetForm.table,
+							sqlDesc.sql, filepath, modifiedFormat);
 					
 					log.info("Process exitValue: " + code);
 				} else {
