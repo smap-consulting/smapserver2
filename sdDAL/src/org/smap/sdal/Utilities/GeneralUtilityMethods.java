@@ -692,7 +692,9 @@ public class GeneralUtilityMethods {
 
 		// log.fine("Create attachments for source name: " + srcName);
 
-		if(srcName.startsWith("attachments/")) {
+		if(srcName.equals("[REDACTED]")) {
+			return srcName;		// Removed by a data protection redaction, there is no file
+		} else if(srcName.startsWith("attachments/")) {
 			return srcName;		// An existing image or file 
 		} else if(srcName.startsWith("app/attachments/")) {
 			// Remove the leading app/ and return the value
@@ -8825,6 +8827,14 @@ public class GeneralUtilityMethods {
 		}
 	}
 	
+	/*
+	 * SQL for a media answer as a link: the prefix followed by the stored path
+	 * An answer removed by a data protection redaction has no file and is returned as it is
+	 */
+	public static String attachmentSelect(String prefix, String column) {
+		return "case when " + column + " = '[REDACTED]' then " + column + " else '" + prefix + "' || " + column + " end";
+	}
+
 	public static boolean isAttachmentType(String type) {
 		boolean attachment = false;
 		if(type != null) {

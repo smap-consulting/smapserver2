@@ -275,7 +275,7 @@ public class ExportSurveyOSM extends Application {
 						} else {
 							boolean isAttachment = GeneralUtilityMethods.isAttachmentType(qType);
 							if(isAttachment) {
-								selName = "'" + urlprefix + "' || " + col.column_name + " as " + col.column_name;
+								selName = GeneralUtilityMethods.attachmentSelect(urlprefix, col.column_name) + " as " + col.column_name;
 							} else {
 								selName = col.column_name;
 							}

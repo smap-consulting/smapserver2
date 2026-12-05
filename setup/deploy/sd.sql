@@ -1049,3 +1049,7 @@ alter table record_user add column if not exists via_role text;
 -- Modules an administrator has hidden from a user's Modules menu, and the module the user starts in after logging on
 alter table users add column if not exists hidden_modules text;
 alter table users add column if not exists start_module text;
+
+-- When the content of an event was removed, by a data protection redaction or because its data was erased.
+-- What happened, when and who did it are kept; answer values, messages and task details are not.
+alter table record_event add column if not exists redacted_at timestamp with time zone;

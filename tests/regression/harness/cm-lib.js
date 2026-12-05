@@ -77,7 +77,7 @@ const findSurvey = async name => (await surveyList()).find(s => s.displayName ==
 async function ensureSurvey(def, bundleOf) {
 	let s = await findSurvey(def.name);
 	if (!s) {
-		const cols = ['type', 'name', 'label', 'hint', 'required', 'relevant', 'constraint', 'calculation', 'appearance', 'parameters'];
+		const cols = ['type', 'name', 'label', 'hint', 'required', 'relevant', 'constraint', 'calculation', 'appearance', 'parameters', 'pii'];
 		const used = cols.filter(c => c === 'type' || c === 'name' || c === 'label' || def.questions.some(q => q[c]));
 		const sheets = { survey: [used, ...def.questions.map(q => used.map(c => q[c] || ''))] };
 		if (def.choices) {

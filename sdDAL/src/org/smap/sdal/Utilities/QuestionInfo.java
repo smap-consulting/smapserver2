@@ -534,7 +534,7 @@ public class QuestionInfo {
 			}
 		} else {
 			if(qType != null && (GeneralUtilityMethods.isAttachmentType(qType))) {
-				return "'" + attachmentPrefix + "' || " + tableName + "." + columnName;
+				return GeneralUtilityMethods.attachmentSelect(attachmentPrefix, tableName + "." + columnName);
 			}
 			return tableName + "." + columnName;
 		}

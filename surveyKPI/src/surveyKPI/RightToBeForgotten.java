@@ -166,10 +166,11 @@ public class RightToBeForgotten extends Application {
 			RTBFManager rtbf = new RTBFManager();
 			int affected = rtbf.process(sd, cResults,
 					request.getRemoteUser(),
-					targets);
+					targets,
+					GeneralUtilityMethods.getBasePath(request));
 
 			String note = "RTBF redact: " + targets.size() + " submission(s) selected, "
-					+ affected + " row(s) redacted";
+					+ affected + " row(s) redacted, " + rtbf.getFilesRemoved() + " file(s) removed";
 			lm.writeLogOrganisation(sd, oId, request.getRemoteUser(), LogManager.ERASE, note, affected);
 
 			return Response.ok("{\"affected\":" + affected + "}").build();

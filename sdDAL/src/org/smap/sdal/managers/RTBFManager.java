@@ -25,13 +25,30 @@ import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
+import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+
+import org.smap.notifications.interfaces.S3AttachmentUpload;
+import org.smap.sdal.Utilities.AttachmentStore;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
+import org.smap.sdal.model.AuditData;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
 /*
  * Right to be Forgotten (RTBF) — GDPR B2.3.2.
@@ -46,6 +63,12 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 public class RTBFManager {
 
 	private static final String REDACTED = "[REDACTED]";
+
+	private int filesRemoved = 0;		// Files removed by the last process()
+
+	public int getFilesRemoved() {
+		return filesRemoved;
+	}
 
 	private static Logger log = Logger.getLogger(RTBFManager.class.getName());
 
@@ -219,7 +242,8 @@ public class RTBFManager {
 			Connection sd,
 			Connection cResults,
 			String user,
-			List<String> targets) throws Exception {
+			List<String> targets,
+			String basePath) throws Exception {
 
 		// Parse targets: tableName -> prikeys
 		Map<String, List<Integer>> byTable = new LinkedHashMap<>();
@@ -243,15 +267,22 @@ public class RTBFManager {
 		String sqlAllForms = "select f_id, table_name, parentform from form "
 				+ "where s_id = ? order by parentform, f_id";
 
-		String sqlPiiCols = "select column_name from question "
+		String sqlPiiCols = "select column_name, qtype from question "
 				+ "where f_id = ? and pii is not null and pii != '' "
 				+ "and soft_deleted = 'false' and column_name is not null";
+
+		// The questions with personal data in every form of the survey, by name, as the submission files hold them
+		String sqlPiiNames = "select q.qname, q.qtype from question q "
+				+ "join form f on f.f_id = q.f_id "
+				+ "where f.s_id = ? and q.pii is not null and q.pii != '' "
+				+ "and q.soft_deleted = 'false' and q.qname is not null";
 
 		PreparedStatement pstmtFormInfo = null;
 		PreparedStatement pstmtAllForms = null;
 		PreparedStatement pstmtPiiCols  = null;
 
 		int total = 0;
+		filesRemoved = 0;
 
 		try {
 			pstmtFormInfo = sd.prepareStatement(sqlFormInfo);
@@ -274,16 +305,32 @@ public class RTBFManager {
 				pstmtPiiCols.setInt(1, fId);
 				ResultSet rsPii = pstmtPiiCols.executeQuery();
 				ArrayList<String> piiCols = new ArrayList<>();
+				ArrayList<String> mediaCols = new ArrayList<>();
 				while (rsPii.next()) {
 					String col = rsPii.getString(1);
 					if (GeneralUtilityMethods.hasColumn(cResults, tableName, col)) {
 						piiCols.add(col);
+						if (GeneralUtilityMethods.isAttachmentType(rsPii.getString(2))) {
+							mediaCols.add(col);
+						}
 					}
 				}
+
+				/*
+				 * Before the answers are replaced: the files of answers with personal data, and the
+				 * submissions and history of these records, which hold the same answers
+				 */
+				HashSet<String> threads = new HashSet<>();
+				HashSet<String> instanceIds = new HashSet<>();
+				readRecords(cResults, tableName, new ArrayList<>(prikeys), threads, instanceIds);
+				HashSet<String> attachments = new HashSet<>();
+				readMedia(cResults, tableName, mediaCols, new ArrayList<>(prikeys), attachments);
+
 				if (!piiCols.isEmpty()) {
 					anonymiseRows(cResults, tableName, piiCols, new ArrayList<>(prikeys));
 					total += prikeys.size();
 				}
+				clearRawAudit(cResults, tableName, new ArrayList<>(prikeys));
 
 				// Load all forms for the survey and BFS-cascade to child forms
 				pstmtAllForms.setInt(1, sId);
@@ -319,12 +366,17 @@ public class RTBFManager {
 					pstmtPiiCols.setInt(1, fi.fId);
 					ResultSet rsPiiChild = pstmtPiiCols.executeQuery();
 					ArrayList<String> childPiiCols = new ArrayList<>();
+					ArrayList<String> childMediaCols = new ArrayList<>();
 					while (rsPiiChild.next()) {
 						String col = rsPiiChild.getString(1);
 						if (GeneralUtilityMethods.hasColumn(cResults, fi.tableName, col)) {
 							childPiiCols.add(col);
+							if (GeneralUtilityMethods.isAttachmentType(rsPiiChild.getString(2))) {
+								childMediaCols.add(col);
+							}
 						}
 					}
+					readMedia(cResults, fi.tableName, childMediaCols, childPrikeys, attachments);
 					if (!childPiiCols.isEmpty()) {
 						anonymiseRows(cResults, fi.tableName, childPiiCols, childPrikeys);
 					}
@@ -334,6 +386,34 @@ public class RTBFManager {
 							queue.add(new QueueEntry(child, childPrikeys));
 						}
 					}
+				}
+
+				/*
+				 * The history of the records, the files their answers and messages refer to, and the
+				 * submissions as they were received
+				 */
+				RecordEventManager rem = new RecordEventManager();
+				attachments.addAll(rem.redactEvents(sd, tableName, threads));
+				for (String a : attachments) {
+					if (AttachmentStore.delete(basePath, a)) {
+						filesRemoved++;
+					}
+				}
+
+				HashSet<String> piiNames = new HashSet<>();
+				HashSet<String> piiMediaNames = new HashSet<>();
+				try (PreparedStatement pstmtPiiNames = sd.prepareStatement(sqlPiiNames)) {
+					pstmtPiiNames.setInt(1, sId);
+					ResultSet rsNames = pstmtPiiNames.executeQuery();
+					while (rsNames.next()) {
+						piiNames.add(rsNames.getString(1));
+						if (GeneralUtilityMethods.isAttachmentType(rsNames.getString(2))) {
+							piiMediaNames.add(rsNames.getString(1));
+						}
+					}
+				}
+				for (String instanceId : instanceIds) {
+					filesRemoved += redactSubmissions(sd, basePath, instanceId, piiNames, piiMediaNames);
 				}
 			}
 		} finally {
@@ -393,6 +473,177 @@ public class RTBFManager {
 		} finally {
 			try { if (pstmt != null) pstmt.close(); } catch (SQLException e) {}
 		}
+	}
+
+	/*
+	 * The thread and instance id of each record, its thread identifies its history, its instance
+	 *  id its submission
+	 */
+	private void readRecords(Connection cResults, String tableName, ArrayList<Integer> prikeys,
+			HashSet<String> threads, HashSet<String> instanceIds) throws SQLException {
+
+		if (prikeys.isEmpty()) return;
+		boolean hasThread = GeneralUtilityMethods.hasColumn(cResults, tableName, "_thread");
+		String sql = "select instanceid" + (hasThread ? ", _thread" : "") + " from " + tableName
+				+ " where prikey in " + inClause(prikeys);
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+			for (int i = 0; i < prikeys.size(); i++) {
+				pstmt.setInt(i + 1, prikeys.get(i));
+			}
+			ResultSet rs = pstmt.executeQuery();
+			while (rs.next()) {
+				String instanceId = rs.getString(1);
+				if (instanceId != null) {
+					instanceIds.add(instanceId);
+				}
+				String thread = hasThread ? rs.getString(2) : null;
+				if (thread == null) {
+					thread = instanceId;		// Records from before threads were kept are their own thread
+				}
+				if (thread != null) {
+					threads.add(thread);
+				}
+			}
+		}
+	}
+
+	/*
+	 * The stored files of media answers with personal data
+	 */
+	private void readMedia(Connection cResults, String tableName, ArrayList<String> mediaCols,
+			ArrayList<Integer> prikeys, HashSet<String> attachments) throws SQLException {
+
+		if (mediaCols.isEmpty() || prikeys.isEmpty()) return;
+		StringBuilder sql = new StringBuilder("select ");
+		for (int i = 0; i < mediaCols.size(); i++) {
+			if (i > 0) sql.append(", ");
+			sql.append(mediaCols.get(i));
+		}
+		sql.append(" from ").append(tableName).append(" where prikey in ").append(inClause(prikeys));
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql.toString())) {
+			for (int i = 0; i < prikeys.size(); i++) {
+				pstmt.setInt(i + 1, prikeys.get(i));
+			}
+			ResultSet rs = pstmt.executeQuery();
+			while (rs.next()) {
+				for (int i = 1; i <= mediaCols.size(); i++) {
+					String v = rs.getString(i);
+					if (v != null && !v.equals(REDACTED)) {
+						attachments.add(v);
+					}
+				}
+			}
+		}
+	}
+
+	/*
+	 * The raw audit of a form can hold the answers before and after each change
+	 */
+	private void clearRawAudit(Connection cResults, String tableName, ArrayList<Integer> prikeys) throws SQLException {
+		if (prikeys.isEmpty() || !GeneralUtilityMethods.hasColumn(cResults, tableName, AuditData.AUDIT_RAW_COLUMN_NAME)) return;
+		String sql = "update " + tableName + " set " + AuditData.AUDIT_RAW_COLUMN_NAME + " = null where prikey in " + inClause(prikeys);
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+			for (int i = 0; i < prikeys.size(); i++) {
+				pstmt.setInt(i + 1, prikeys.get(i));
+			}
+			pstmt.executeUpdate();
+		}
+	}
+
+	/*
+	 * Replace the answers with personal data in the files a record was submitted in, and remove the
+	 *  files of media answers and the audit file that came with them.  The submission file is kept,
+	 *  redacted, so that the data can still be restored from it.
+	 * Returns the number of files removed
+	 */
+	private int redactSubmissions(Connection sd, String basePath, String instanceId,
+			HashSet<String> piiNames, HashSet<String> piiMediaNames) throws SQLException {
+
+		int removed = 0;
+		String sql = "select file_path, audit_file_path from upload_event where instanceid = ?";
+		String uploadRoot = basePath + "/uploadedSurveys/";
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setString(1, instanceId);
+			ResultSet rs = pstmt.executeQuery();
+			while (rs.next()) {
+				String filePath = rs.getString(1);
+				String auditPath = rs.getString(2);
+
+				if (filePath != null && filePath.startsWith(uploadRoot) && !filePath.contains("..")) {
+					String relDir = filePath.substring(basePath.length() + 1);
+					relDir = relDir.substring(0, relDir.lastIndexOf('/') + 1);
+					try {
+						for (String media : redactSubmissionFile(basePath, filePath, piiNames, piiMediaNames)) {
+							if (media.contains("/")) {
+								if (AttachmentStore.delete(basePath, media)) removed++;		// A stored attachment
+							} else if (AttachmentStore.deletePath(basePath, relDir + media)) {	// Sent with the submission
+								removed++;
+							}
+						}
+					} catch (Exception e) {
+						log.log(Level.SEVERE, "Error redacting submission " + instanceId, e);
+					}
+				}
+				if (auditPath != null && auditPath.startsWith(uploadRoot)
+						&& AttachmentStore.deletePath(basePath, auditPath.substring(basePath.length() + 1))) {
+					removed++;
+				}
+			}
+		}
+		return removed;
+	}
+
+	/*
+	 * Replace the answers to the named questions in a submission file and save it, locally and on S3
+	 * Returns the values the media questions had, these are the names of their files
+	 */
+	private ArrayList<String> redactSubmissionFile(String basePath, String filePath,
+			HashSet<String> piiNames, HashSet<String> piiMediaNames) throws Exception {
+
+		ArrayList<String> media = new ArrayList<>();
+		File f = new File(filePath);
+		if (!f.exists() && !S3AttachmentUpload.getToFile(basePath, filePath, f)) {
+			return media;		// Not kept
+		}
+
+		DocumentBuilder b = GeneralUtilityMethods.getDocumentBuilderFactory().newDocumentBuilder();
+		Document doc = b.parse(f);
+		NodeList all = doc.getElementsByTagName("*");
+		boolean changed = false;
+		for (int i = 0; i < all.getLength(); i++) {
+			Element e = (Element) all.item(i);
+			String name = e.getNodeName();
+			int colon = name.indexOf(':');
+			if (colon >= 0) name = name.substring(colon + 1);
+			if (piiNames.contains(name) && !hasChildElement(e)) {
+				String v = e.getTextContent();
+				if (v != null && v.trim().length() > 0 && !v.equals(REDACTED)) {
+					if (piiMediaNames.contains(name)) {
+						media.add(v.trim());
+					}
+					e.setTextContent(REDACTED);
+					changed = true;
+				}
+			}
+		}
+
+		if (changed) {
+			TransformerFactory tf = TransformerFactory.newInstance();
+			tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+			tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+			Transformer t = tf.newTransformer();
+			t.transform(new DOMSource(doc), new StreamResult(f));
+			S3AttachmentUpload.put(basePath, filePath);		// Replaces the copy on S3, if it is used
+		}
+		return media;
+	}
+
+	private boolean hasChildElement(Element e) {
+		for (Node n = e.getFirstChild(); n != null; n = n.getNextSibling()) {
+			if (n.getNodeType() == Node.ELEMENT_NODE) return true;
+		}
+		return false;
 	}
 
 	private String inClause(ArrayList<Integer> ids) {

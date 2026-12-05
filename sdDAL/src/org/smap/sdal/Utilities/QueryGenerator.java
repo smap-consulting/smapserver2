@@ -691,7 +691,7 @@ public class QueryGenerator {
 					}
 				
 					if(isAttachment && wantUrl) {	// Add the url prefix to the file
-						colBuf.append("'" + attachmentPrefix + "' || " + form.table + "." + column_name);
+						colBuf.append(GeneralUtilityMethods.attachmentSelect(attachmentPrefix, form.table + "." + column_name));
 					} else if(!type.equals("server_calculate")) {
 						colBuf.append(form.table + "." + column_name);
 					}

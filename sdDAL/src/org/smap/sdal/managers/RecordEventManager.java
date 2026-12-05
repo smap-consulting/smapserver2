@@ -8,7 +8,14 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.logging.Logger;
 
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
@@ -24,6 +31,10 @@ import org.smap.sdal.model.TaskItemChange;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 
 /*****************************************************************************
@@ -408,6 +419,7 @@ public class RecordEventManager {
 				+ "re.change_survey_version, "
 				+ "re.agent, "
 				+ "re.change_set, "
+				+ "re.redacted_at is not null as redacted, "
 				/*
 				 * The application's name if it is still registered, so a person reading a record's
 				 * history sees what acted rather than an identifier. The id stays in the column and
@@ -438,6 +450,7 @@ public class RecordEventManager {
 				event.id = rs.getInt("id");
 				event.event = rs.getString("event");
 				event.userName = GeneralUtilityMethods.getUserName(sd, rs.getInt("changed_by"));
+				event.redacted = rs.getBoolean("redacted");
 				
 				String changes = rs.getString("changes");
 				if(changes != null) {
@@ -647,6 +660,150 @@ public class RecordEventManager {
 		} finally {
 			if(pstmt != null) try{pstmt.close();}catch(Exception e){}
 		}
+	}
+
+	/*
+	 * What is kept of an event when its content is removed.  Kept: what happened, when, by whom, which
+	 * questions changed and the state of tasks.  Removed: answer values, message text and addresses,
+	 * task names and comments, notification content and free text.  Anything not listed here goes,
+	 * so a field added to these objects later is removed until it is added to a list.
+	 */
+	private static final Set<String> KEEP_CHANGES = new HashSet<>(java.util.Arrays.asList(
+			"col", "displayName", "type", "rows", "changes", "items", "kind", "name", "repeat", "repeatTable",
+			"table", "openedInstance", "savedInstance", "theirsInstance", "theirsUser", "theirsTime",
+			"resolvedBy", "resolvedTime"));
+	private static final Set<String> KEEP_TASK = new HashSet<>(java.util.Arrays.asList(
+			"taskId", "assignmentId", "taskEvents", "when", "status", "assigned", "schedule_at",
+			"schedule_finish", "assign_auto"));
+	private static final Set<String> KEEP_MESSAGE = new HashSet<>(java.util.Arrays.asList(
+			"channel", "inbound", "ts", "sentAt"));
+	private static final Set<String> KEEP_NOTIFICATION = new HashSet<>(java.util.Arrays.asList(
+			"target"));
+	private static final Pattern ATTACHMENT = Pattern.compile("attachments/[A-Za-z0-9_\\-]+/[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9]+)?");
+
+	/*
+	 * Remove the content of the events of some records of a table, keeping the facts of what happened
+	 * Records are identified by their thread, which is the key of their events
+	 * Returns the attachments the events referred to, such as files sent with notifications and email
+	 *  replies, so the caller can remove them
+	 */
+	public Set<String> redactEvents(Connection sd, String tableName, Collection<String> threads) throws SQLException {
+
+		Set<String> attachments = new LinkedHashSet<>();
+		if(threads == null || threads.isEmpty()) {
+			return attachments;
+		}
+
+		String sql = "select id, event, changes, task, message, notification, description "
+				+ "from record_event "
+				+ "where table_name = ? "
+				+ "and key = any(?) "
+				+ "and redacted_at is null";
+		String sqlUpdate = "update record_event set "
+				+ "changes = ?, "
+				+ "task = ?, "
+				+ "message = ?, "
+				+ "notification = ?, "
+				+ "description = ?, "
+				+ "msg = null, "
+				+ "redacted_at = now() "
+				+ "where id = ?";
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql);
+				PreparedStatement pstmtUpdate = sd.prepareStatement(sqlUpdate)) {
+
+			pstmt.setString(1, tableName);
+			pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
+			ResultSet rs = pstmt.executeQuery();
+			int count = 0;
+			while(rs.next()) {
+				String event = rs.getString("event");
+				String changes = rs.getString("changes");
+				String task = rs.getString("task");
+				String message = rs.getString("message");
+				String notification = rs.getString("notification");
+				String description = rs.getString("description");
+
+				findAttachments(message, attachments);
+				findAttachments(notification, attachments);
+
+				/*
+				 * The close and reopen events hold who had the case, so it can be given back on reopen,
+				 * and their description says which status closed it.  Neither is about the subject.
+				 */
+				boolean caseState = CASE_CLOSED.equals(event) || CASE_REOPENED.equals(event);
+
+				pstmtUpdate.setString(1, caseState ? changes : keepOnly(changes, KEEP_CHANGES));
+				pstmtUpdate.setString(2, keepOnly(task, KEEP_TASK));
+				pstmtUpdate.setString(3, keepOnly(message, KEEP_MESSAGE));
+				pstmtUpdate.setString(4, keepOnly(notification, KEEP_NOTIFICATION));
+				pstmtUpdate.setString(5, caseState ? description : null);
+				pstmtUpdate.setInt(6, rs.getInt("id"));
+				pstmtUpdate.executeUpdate();
+				count++;
+			}
+			log.info("Removed the content of " + count + " events of " + tableName);
+		}
+		return attachments;
+	}
+
+	private void findAttachments(String json, Set<String> attachments) {
+		if(json != null) {
+			Matcher m = ATTACHMENT.matcher(json);
+			while(m.find()) {
+				attachments.add(m.group());
+			}
+		}
+	}
+
+	/*
+	 * Keep only the listed members of a JSON value, at every level
+	 * Null if the value is empty or cannot be read, as content that cannot be read cannot be checked
+	 */
+	private String keepOnly(String json, Set<String> keep) {
+		if(json == null) {
+			return null;
+		}
+		try {
+			JsonElement e = JsonParser.parseString(json);
+			JsonElement out = keepOnly(e, keep);
+			return out == null ? null : out.toString();
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private JsonElement keepOnly(JsonElement e, Set<String> keep) {
+		if(e == null || e.isJsonNull()) {
+			return null;
+		} else if(e.isJsonObject()) {
+			JsonObject out = new JsonObject();
+			for(Map.Entry<String, JsonElement> m : e.getAsJsonObject().entrySet()) {
+				if(keep.contains(m.getKey())) {
+					JsonElement v = m.getValue();
+					if(v.isJsonObject() || v.isJsonArray()) {
+						v = keepOnly(v, keep);
+					}
+					if(v != null) {
+						out.add(m.getKey(), v);
+					}
+				}
+			}
+			return out;
+		} else if(e.isJsonArray()) {
+			JsonArray out = new JsonArray();
+			for(JsonElement v : e.getAsJsonArray()) {
+				if(v.isJsonObject() || v.isJsonArray()) {
+					JsonElement k = keepOnly(v, keep);
+					if(k != null) {
+						out.add(k);
+					}
+				}
+				// A bare value in a list is content, such as an address or a file, not structure
+			}
+			return out;
+		}
+		return null;		// A bare value at the top is content
 	}
 
 	public void deleteTableEvents(Connection sd, String tableName) throws SQLException {

@@ -197,7 +197,7 @@ public class ConflictManager {
 				uc.resolvedBy = user;
 				uc.resolvedTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date());
 			}
-			try (PreparedStatement pstmt = sd.prepareStatement("update record_event set changes = ?, status = ? where id = ?")) {
+			try (PreparedStatement pstmt = sd.prepareStatement("update record_event set changes = ?, status = ? where id = ? and redacted_at is null")) {
 				pstmt.setString(1, gson.toJson(uc));
 				pstmt.setString(2, resolved ? RecordEventManager.STATUS_RESOLVED : RecordEventManager.STATUS_UNRESOLVED);
 				pstmt.setInt(3, eventId);

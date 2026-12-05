@@ -959,6 +959,7 @@ CREATE TABLE record_event (
 	assignment_id integer,						-- Record if this is an task event	
 	task_id integer,							-- Record if this is an task event	
 	ses_message_id text,						-- Message ID from AWS SES response
+	redacted_at TIMESTAMP WITH TIME ZONE,		-- Set when the content of the event was removed
 	event_time TIMESTAMP WITH TIME ZONE			-- Time and date of event
 	);
 CREATE INDEX record_event_key ON record_event(key);

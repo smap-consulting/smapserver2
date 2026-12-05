@@ -1,0 +1,24 @@
+{
+  "name": "rtbf-redact",
+  "group": "data-protection",
+  "description": "Right to be forgotten redaction (docs admin-data-protection.rst, 27.01). A record with a name and a photo flagged as personal data and a note that is not is submitted with its photo, then changed in the console so its history holds the old and new name. Redacting it must replace the personal answers in every version with [REDACTED] and keep the note; remove the photo and its thumbnail; remove the values from the record's history while keeping which questions changed, with every event marked redacted; and redact the submission file, which is checked by restoring the survey's data from its uploads: the restored record must still show [REDACTED]. Needs a data protection officer who is also an administrator, and redactions enabled for the organisation. Keeps the survey and the redacted records, one per run.",
+  "kind": "cm",
+  "harness": "rtbf-redact.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "rtbf",
+  "survey": {
+    "name": "RTBF redact test",
+    "questions": [
+      { "type": "text", "name": "rt_name", "label": "Name", "pii": "pii" },
+      { "type": "text", "name": "rt_note", "label": "Note" },
+      { "type": "image", "name": "rt_photo", "label": "Photo", "pii": "pii" }
+    ]
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "submit", "wait": 120 },
+    { "part": "redact" },
+    { "part": "check" },
+    { "part": "restore", "wait": 300 }
+  ]
+}

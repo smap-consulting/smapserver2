@@ -13,6 +13,7 @@ import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -162,6 +163,25 @@ public class S3AttachmentUpload {
 			log.info("Error: file path " + filePath + " is not under the base path " + basePath);
 		}
 		return s3Path;
+	}
+
+	/*
+	 * Remove a file's copy from S3, if S3 is used.  Removing a key that is not there is not an error.
+	 * If the bucket keeps versions, earlier versions stay until the bucket's own rules remove them.
+	 */
+	public static void delete(String basePath, String filePath) throws Exception {
+
+		if(s3Enabled) {
+
+			initialise(basePath);		// Initialise first time through
+
+			if(s3Enabled) {				// Check again as the initialisation may have set s3Enabled to false
+				String s3Path = getS3Path(basePath, filePath);
+				if(s3Path != null) {
+					s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(s3Path).build());
+				}
+			}
+		}
 	}
 
 	/*
