@@ -1193,3 +1193,19 @@ $$;
 alter function audit_protect() owner to ws;
 drop trigger if exists legal_hold_protect on legal_hold;
 create trigger legal_hold_protect before update or delete on legal_hold for each row execute procedure audit_protect();
+
+-- Retention: cases disposed of when their bundle's retention period has passed
+CREATE SEQUENCE IF NOT EXISTS retention_disposed_seq START 1;
+ALTER SEQUENCE retention_disposed_seq OWNER TO ws;
+
+CREATE TABLE IF NOT EXISTS retention_disposed (
+	id integer DEFAULT NEXTVAL('retention_disposed_seq') CONSTRAINT pk_retention_disposed PRIMARY KEY,
+	o_id integer,
+	group_survey_ident text,
+	thread text,
+	action text,				-- delete || anonymise
+	erasure_id integer,
+	disposed_at TIMESTAMP WITH TIME ZONE default now()
+	);
+ALTER TABLE retention_disposed OWNER TO ws;
+CREATE INDEX IF NOT EXISTS retention_disposed_bundle ON retention_disposed(group_survey_ident, thread);

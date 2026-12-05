@@ -54,6 +54,8 @@ import org.smap.sdal.mcp.McpProtocol;
 import org.smap.sdal.mcp.McpToolContext;
 import org.smap.sdal.mcp.McpToolRegistry;
 import org.smap.sdal.mcp.tools.LegalHoldListTool;
+import org.smap.sdal.mcp.tools.RetentionGetTool;
+import org.smap.sdal.mcp.tools.RetentionSetTool;
 import org.smap.sdal.mcp.tools.LegalHoldReleaseTool;
 import org.smap.sdal.mcp.tools.LegalHoldSetTool;
 import org.smap.sdal.mcp.tools.MailoutListTool;
@@ -201,6 +203,8 @@ public class MCP extends Application {
 		registry.register(new LegalHoldListTool());
 		registry.register(new LegalHoldSetTool());
 		registry.register(new LegalHoldReleaseTool());
+		registry.register(new RetentionGetTool());
+		registry.register(new RetentionSetTool());
 		registry.register(new OrganisationGetTool());
 		registry.register(new OrganisationUpdateTool());
 		registry.register(new TokenListTool());

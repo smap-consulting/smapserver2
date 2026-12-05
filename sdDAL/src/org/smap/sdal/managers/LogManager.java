@@ -62,6 +62,7 @@ public class LogManager {
 	public static String ERASE = "erase";
 	public static String ERASED_DATA_VIEW = "erased data view";
 	public static String LEGAL_HOLD = "legal hold";
+	public static String RETENTION = "retention";
 	public static String DUPLICATE = "duplicate";
 	public static String ERROR = "error";
 

@@ -29,6 +29,7 @@ import org.smap.sdal.legacy.SurveyInstance;
 import org.smap.sdal.legacy.SurveyTemplate;
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.managers.AuditManager;
+import org.smap.sdal.managers.RetentionManager;
 import org.smap.sdal.managers.ActionManager;
 import org.smap.sdal.managers.ForeignKeyManager;
 import org.smap.sdal.managers.KeyManager;
@@ -101,6 +102,7 @@ public class SubscriberBatch {
 	boolean mediaCheckDone = false;
 	boolean forDevice = false;			// URL prefixes should be in the client format
 	int infrequentRefreshInterval = 0;	// Only refresh timezone when this gets to 0, do it first time the batch job is run
+	long lastRetentionRun = 0;			// Retention is applied once a day, the first time soon after start
 	int deviceRefreshInterval = 10;		// Only refresh devices once every 10 times through
 	String reportedDeviceServerNames = null;	// Report the device host names only when they change
 	ArrayList<String> cachedDeviceServerNames = null;	// Host names derived from submissions
@@ -402,6 +404,15 @@ public class SubscriberBatch {
 				applyServerCalculateNotifications(dbc.sd, dbc.results, basePath, serverName);
 				syncSharePointLists(dbc.sd, localisation);
 				syncDhis2Resources(dbc.sd, localisation);
+
+				// Dispose of cases whose bundle's retention period has passed, once a day
+				if(System.currentTimeMillis() - lastRetentionRun > 24L * 3600 * 1000) {
+					lastRetentionRun = System.currentTimeMillis();
+					int disposed = new RetentionManager(localisation).disposeAll(dbc.sd, dbc.results, basePath);
+					if(disposed > 0) {
+						log.info("Retention: " + disposed + " cases disposed of");
+					}
+				}
 				exportDhis2Data(dbc.sd, dbc.results);
 				
 				// Delete linked csv files logically deleted more than 10 minutes age

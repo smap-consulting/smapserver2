@@ -2487,6 +2487,20 @@ create index if not exists idx_audit_case_summary_erasure on audit_case_summary(
 -- Changes to erased history are ignored.
 -- Legal hold on a bundle, or on one case of it.  While held its data is not erased, deleted or redacted.
 -- A hold is released, not deleted, so the record of it stays.
+create sequence if not exists retention_disposed_seq start 1;
+alter sequence retention_disposed_seq owner to ws;
+create table if not exists retention_disposed (
+	id integer default nextval('retention_disposed_seq') constraint pk_retention_disposed primary key,
+	o_id integer,
+	group_survey_ident text,
+	thread text,
+	action text,				-- delete || anonymise
+	erasure_id integer,
+	disposed_at timestamp with time zone default now()
+	);
+alter table retention_disposed owner to ws;
+create index if not exists retention_disposed_bundle on retention_disposed(group_survey_ident, thread);
+
 create sequence if not exists legal_hold_seq start 1;
 alter sequence legal_hold_seq owner to ws;
 create table if not exists legal_hold (

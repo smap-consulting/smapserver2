@@ -726,6 +726,13 @@ public class RecordEventManager {
 	}
 
 	/*
+	 * As eraseTableEvents, for some cases of the table
+	 */
+	public Set<String> eraseThreadEvents(Connection sd, String tableName, Collection<String> threads, int erasureId) throws SQLException {
+		return redact(sd, tableName, threads, erasureId);
+	}
+
+	/*
 	 * The number of events the last redaction changed
 	 */
 	public int getRedactedCount() {

@@ -61,6 +61,32 @@ public class CaseManagementSettings {
 		return statusQuestion != null && statusQuestion.trim().length() > 0 && !getClosedStatuses().isEmpty();
 	}
 
+	/*
+	 * Retention: cases are disposed of this many months after they are closed, or for a bundle without case
+	 * statuses after their last submission.  0 keeps them for ever.  Null in a save that does not mention it,
+	 * which keeps the stored value.
+	 */
+	public Integer retentionMonths;
+	public String retentionAction;		// delete || anonymise
+
+	public static final String RETAIN_DELETE = "delete";
+	public static final String RETAIN_ANONYMISE = "anonymise";
+
+	public int getRetentionMonths() {
+		return retentionMonths == null ? 0 : retentionMonths;
+	}
+
+	public String getRetentionAction() {
+		return RETAIN_ANONYMISE.equals(retentionAction) ? RETAIN_ANONYMISE : RETAIN_DELETE;
+	}
+
+	/*
+	 * Whether the bundle's cases close, otherwise records are kept from their last submission
+	 */
+	public boolean hasCaseStatus() {
+		return statusQuestion != null && statusQuestion.trim().length() > 0 && !getClosedStatuses().isEmpty();
+	}
+
 	public boolean allowsMultipleAssignees() {
 		return multipleAssignees != null && multipleAssignees;
 	}

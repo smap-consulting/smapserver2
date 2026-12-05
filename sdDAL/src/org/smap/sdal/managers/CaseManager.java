@@ -312,6 +312,29 @@ public class CaseManager {
 			settings.multipleAssignees = existing != null && existing.settings != null
 					&& existing.settings.allowsMultipleAssignees() ? Boolean.TRUE : null;
 		}
+
+		/*
+		 * Retention, kept as it is by a save that does not mention it
+		 */
+		if(settings.retentionMonths == null || settings.retentionAction == null) {
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			if(existing != null && existing.settings != null) {
+				if(settings.retentionMonths == null) {
+					settings.retentionMonths = existing.settings.retentionMonths;
+				}
+				if(settings.retentionAction == null) {
+					settings.retentionAction = existing.settings.retentionAction;
+				}
+			}
+		}
+		if(settings.retentionMonths != null && (settings.retentionMonths < 0 || settings.retentionMonths > 1200)) {
+			throw new ApplicationException(localisation.getString("rt_months"));
+		}
+		if(settings.retentionAction != null && !settings.retentionAction.isEmpty()
+				&& !CaseManagementSettings.RETAIN_DELETE.equals(settings.retentionAction)
+				&& !CaseManagementSettings.RETAIN_ANONYMISE.equals(settings.retentionAction)) {
+			throw new ApplicationException(localisation.getString("rt_action"));
+		}
 		
 		String sql = "update cms_setting "
 				+ "set settings = ?, "

@@ -66,6 +66,12 @@ public class RTBFManager {
 
 	private int filesRemoved = 0;		// Files removed by the last process()
 
+	private int eventsRedacted = 0;		// Events redacted by the last process()
+
+	public int getEventsRedacted() {
+		return eventsRedacted;
+	}
+
 	public int getFilesRemoved() {
 		return filesRemoved;
 	}
@@ -244,6 +250,21 @@ public class RTBFManager {
 			String user,
 			List<String> targets,
 			String basePath) throws Exception {
+		return process(sd, cResults, user, GeneralUtilityMethods.getOrganisationId(sd, user), targets, basePath, true);
+	}
+
+	/*
+	 * The redaction of records in an organisation's surveys, with the audit of it written here or, for
+	 * retention, by the caller
+	 */
+	public int process(
+			Connection sd,
+			Connection cResults,
+			String user,
+			int oId,
+			List<String> targets,
+			String basePath,
+			boolean writeAudit) throws Exception {
 
 		// Parse targets: tableName -> prikeys
 		Map<String, List<Integer>> byTable = new LinkedHashMap<>();
@@ -261,7 +282,7 @@ public class RTBFManager {
 				"select f.f_id, f.s_id, f.parentform from form f "
 				+ "join survey s on s.s_id = f.s_id "
 				+ "join project p on p.id = s.p_id "
-				+ "where f.table_name = ? and p.o_id = (select o_id from users where ident = ?) "
+				+ "where f.table_name = ? and p.o_id = ? "
 				+ "and s.deleted = 'false' limit 1";
 
 		String sqlAllForms = "select f_id, table_name, parentform from form "
@@ -283,6 +304,7 @@ public class RTBFManager {
 
 		int total = 0;
 		filesRemoved = 0;
+		eventsRedacted = 0;
 
 		try {
 			pstmtFormInfo = sd.prepareStatement(sqlFormInfo);
@@ -295,7 +317,7 @@ public class RTBFManager {
 			LegalHoldManager lhm = new LegalHoldManager(null);
 			for (Map.Entry<String, List<Integer>> entry : byTable.entrySet()) {
 				pstmtFormInfo.setString(1, entry.getKey());
-				pstmtFormInfo.setString(2, user);
+				pstmtFormInfo.setInt(2, oId);
 				ResultSet rsHold = pstmtFormInfo.executeQuery();
 				if (!rsHold.next()) continue;
 				HashSet<String> heldThreads = new HashSet<>();
@@ -308,7 +330,7 @@ public class RTBFManager {
 				List<Integer>  prikeys   = entry.getValue();
 
 				pstmtFormInfo.setString(1, tableName);
-				pstmtFormInfo.setString(2, user);
+				pstmtFormInfo.setInt(2, oId);
 				ResultSet rs = pstmtFormInfo.executeQuery();
 				if (!rs.next()) continue; // no access or unknown table
 
@@ -408,7 +430,8 @@ public class RTBFManager {
 				 */
 				RecordEventManager rem = new RecordEventManager();
 				attachments.addAll(rem.redactEvents(sd, tableName, threads));
-				int eventsRedacted = rem.getRedactedCount();
+				int tableEvents = rem.getRedactedCount();
+				eventsRedacted += tableEvents;
 				for (String a : attachments) {
 					if (AttachmentStore.delete(basePath, a)) {
 						filesRemoved++;
@@ -434,7 +457,9 @@ public class RTBFManager {
 				// The redaction is kept in the audit of erasures, without saying who it was about
 				ArrayList<String> tables = new ArrayList<>();
 				tables.add(tableName);
-				new AuditManager().recordRedaction(sd, user, sId, tables, prikeys.size(), eventsRedacted);
+				if (writeAudit) {
+					new AuditManager().recordRedaction(sd, user, sId, tables, prikeys.size(), tableEvents);
+				}
 			}
 		} finally {
 			try { if (pstmtFormInfo != null) pstmtFormInfo.close(); } catch (SQLException e) {}

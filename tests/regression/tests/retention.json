@@ -1,0 +1,23 @@
+{
+	"name": "retention",
+	"group": "data-protection",
+	"description": "Retention (docs admin-data-protection.rst, 27.01). The bundle keeps its cases for 1 month after they close. Disposal is run for each part as of a date two months ahead, through the server owner's run endpoint. With delete a closed case goes, with its history, while an open case and a closed case under legal hold are kept; the disposal is listed in Erased data. With anonymise a closed case is kept with its name redacted and is not disposed of again; once its hold is released the held case is disposed of too. Needs a server owner who is a security manager and organisation administrator. Deletes the test survey's results at the end of each run.",
+	"kind": "cm",
+	"harness": "retention.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "ret",
+	"survey": {
+		"name": "Retention test",
+		"questions": [
+			{ "type": "text", "name": "rn_name", "label": "Name", "pii": "pii" },
+			{ "type": "text", "name": "rn_status", "label": "Status" }
+		]
+	},
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "submit", "wait": 120 },
+		{ "part": "delete" },
+		{ "part": "anonymise", "wait": 120 },
+		{ "part": "cleanup" }
+	]
+}

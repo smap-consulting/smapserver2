@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -43,6 +44,8 @@ public class AuditManager {
 	public static final String AUTO_ERASE = "auto_erase";
 	public static final String DELETE_RESULTS = "delete_results";
 	public static final String RTBF = "rtbf";
+	public static final String DISPOSE_DELETE = "dispose_delete";
+	public static final String DISPOSE_ANONYMISE = "dispose_anonymise";
 
 	public static final int DEFAULT_KEEP_YEARS = 7;
 
@@ -121,7 +124,7 @@ public class AuditManager {
 		}
 
 		try {
-			e.cases += writeCaseSummaries(sd, cResults, e.id, tableName);
+			e.cases += writeCaseSummaries(sd, cResults, e.id, tableName, null);
 		} catch (Exception ex) {
 			log.log(Level.SEVERE, "Case summaries of " + tableName, ex);
 		}
@@ -185,7 +188,30 @@ public class AuditManager {
 	/*
 	 * A summary of each case of the table that has history, read before the table is dropped and its history erased
 	 */
-	private int writeCaseSummaries(Connection sd, Connection cResults, int erasureId, String tableName) throws SQLException {
+	/*
+	 * Called before some cases of a table are deleted: a summary of each, then the content of their history removed
+	 * Returns the files the history referred to
+	 */
+	public Set<String> eraseCases(Connection sd, Connection cResults, AuditErasure e, String tableName, Collection<String> threads) {
+		Set<String> attachments = new LinkedHashSet<>();
+		if(e == null || e.id <= 0 || tableName == null || threads == null || threads.isEmpty()) {
+			return attachments;
+		}
+		try {
+			e.cases += writeCaseSummaries(sd, cResults, e.id, tableName, threads);
+		} catch (Exception ex) {
+			log.log(Level.SEVERE, "Case summaries of " + tableName, ex);
+		}
+		try {
+			attachments.addAll(new RecordEventManager().eraseThreadEvents(sd, tableName, threads, e.id));
+		} catch (Exception ex) {
+			log.log(Level.SEVERE, "Erase history of cases of " + tableName, ex);
+		}
+		return attachments;
+	}
+
+	private int writeCaseSummaries(Connection sd, Connection cResults, int erasureId, String tableName,
+			Collection<String> threads) throws SQLException {
 
 		Map<String, AuditCaseSummary> cases = new LinkedHashMap<>();
 		Map<String, Set<String>> ownerIdents = new HashMap<>();
@@ -196,8 +222,12 @@ public class AuditManager {
 		try (PreparedStatement pstmt = sd.prepareStatement("select key, event, count(*), min(event_time), max(event_time) "
 				+ "from record_event "
 				+ "where table_name = ? and erased_at is null and key is not null "
+				+ (threads != null ? "and key = any(?) " : "")
 				+ "group by key, event")) {
 			pstmt.setString(1, tableName);
+			if(threads != null) {
+				pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
+			}
 			ResultSet rs = pstmt.executeQuery();
 			while(rs.next()) {
 				String key = rs.getString(1);
@@ -231,9 +261,13 @@ public class AuditManager {
 		try (PreparedStatement pstmt = sd.prepareStatement("select distinct on (key) key, changes "
 				+ "from record_event "
 				+ "where table_name = ? and erased_at is null and event = ? "
+				+ (threads != null ? "and key = any(?) " : "")
 				+ "order by key, id desc")) {
 			pstmt.setString(1, tableName);
 			pstmt.setString(2, RecordEventManager.CASE_CLOSED);
+			if(threads != null) {
+				pstmt.setArray(3, sd.createArrayOf("text", threads.toArray()));
+			}
 			ResultSet rs = pstmt.executeQuery();
 			while(rs.next()) {
 				String key = rs.getString(1);
@@ -467,6 +501,10 @@ public class AuditManager {
 			if(holds) {
 				// The organisation's legal holds go with it
 				try (PreparedStatement pstmt = sd.prepareStatement("delete from legal_hold where " + where)) {
+					pstmt.setInt(1, param);
+					pstmt.executeUpdate();
+				}
+				try (PreparedStatement pstmt = sd.prepareStatement("delete from retention_disposed where " + where)) {
 					pstmt.setInt(1, param);
 					pstmt.executeUpdate();
 				}
