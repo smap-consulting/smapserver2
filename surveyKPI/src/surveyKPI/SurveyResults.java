@@ -32,6 +32,7 @@ import jakarta.ws.rs.core.Response.Status;
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.managers.AuditManager;
+import org.smap.sdal.managers.LegalHoldManager;
 import org.smap.sdal.model.AuditErasure;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
@@ -149,6 +150,9 @@ public class SurveyResults extends Application {
 				String groupSurveyIdent = GeneralUtilityMethods.getGroupSurveyIdent(sd, sId);
 				ArrayList<GroupDetails> surveys = sm.getAccessibleGroupSurveys(sd, groupSurveyIdent, request.getRemoteUser(), superUser);
 				ArrayList<String> tableList = sm.getGroupTables(sd, groupSurveyIdent, oId, request.getRemoteUser(), sId);
+
+				// Nothing is deleted while it is under legal hold
+				new LegalHoldManager(localisation).checkSurvey(sd, sId, tableList);
 				
 				/*
 				 * Delete data from each form

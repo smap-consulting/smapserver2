@@ -27,6 +27,7 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.legacy.IE;
 import org.smap.sdal.legacy.SurveyInstance;
 import org.smap.sdal.legacy.SurveyTemplate;
+import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.managers.AuditManager;
 import org.smap.sdal.managers.ActionManager;
 import org.smap.sdal.managers.ForeignKeyManager;
@@ -805,7 +806,12 @@ public class SubscriberBatch {
 				String surveyDisplayName = rs.getString("display_name");
 
 				log.fine("######### Erasing: " + surveyDisplayName + " which was deleted on " +  deletedDate);
-				sm.deleteSurvey(sd, cResults, "auto erase", projectId, sId, surveyIdent, surveyDisplayName, basePath, true, "yes");
+				try {
+					sm.deleteSurvey(sd, cResults, "auto erase", projectId, sId, surveyIdent, surveyDisplayName, basePath, true, "yes");
+				} catch (ApplicationException e) {
+					// Under legal hold, it is erased once the hold is released
+					log.info("Not erased: " + surveyDisplayName + " : " + e.getMessage());
+				}
 			}
 
 

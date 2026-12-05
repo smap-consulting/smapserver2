@@ -2485,6 +2485,27 @@ create index if not exists idx_audit_case_summary_erasure on audit_case_summary(
 
 -- The audit can only be removed by the purge, which sets smap.audit_purge for its transaction.
 -- Changes to erased history are ignored.
+-- Legal hold on a bundle, or on one case of it.  While held its data is not erased, deleted or redacted.
+-- A hold is released, not deleted, so the record of it stays.
+create sequence if not exists legal_hold_seq start 1;
+alter sequence legal_hold_seq owner to ws;
+create table if not exists legal_hold (
+	id integer default nextval('legal_hold_seq') constraint pk_legal_hold primary key,
+	o_id integer,
+	group_survey_ident text,			-- the bundle
+	table_name text,					-- a case: the main table and its thread, null for the whole bundle
+	thread text,
+	reason text,
+	placed_by text,
+	placed_at timestamp with time zone default now(),
+	released_by text,
+	released_at timestamp with time zone,
+	release_reason text
+	);
+alter table legal_hold owner to ws;
+create index if not exists idx_legal_hold_bundle on legal_hold(group_survey_ident) where released_at is null;
+create index if not exists idx_legal_hold_thread on legal_hold(thread) where released_at is null;
+
 create or replace function audit_protect() returns trigger language plpgsql as $$
 begin
 	if coalesce(current_setting('smap.audit_purge', true), '') = 'on' then
@@ -2500,9 +2521,24 @@ begin
 		end if;
 		return new;
 	end if;
-	if TG_TABLE_NAME = 'audit_erasure' and old.completed_at is null then
-		if TG_OP = 'DELETE' then return old; end if;
-		return new;
+	if TG_TABLE_NAME = 'audit_erasure' then
+		if old.completed_at is null then
+			if TG_OP = 'DELETE' then return old; end if;
+			return new;
+		end if;
+	end if;
+	-- A hold can only be released, once
+	if TG_TABLE_NAME = 'legal_hold' and TG_OP = 'UPDATE' then
+		if old.released_at is null
+				and new.id = old.id and new.o_id is not distinct from old.o_id
+				and new.group_survey_ident is not distinct from old.group_survey_ident
+				and new.table_name is not distinct from old.table_name
+				and new.thread is not distinct from old.thread
+				and new.reason is not distinct from old.reason
+				and new.placed_by is not distinct from old.placed_by
+				and new.placed_at is not distinct from old.placed_at then
+			return new;
+		end if;
 	end if;
 	raise exception '% cannot be changed', TG_TABLE_NAME;
 end;
@@ -2514,3 +2550,5 @@ drop trigger if exists audit_erasure_protect on audit_erasure;
 create trigger audit_erasure_protect before update or delete on audit_erasure for each row execute procedure audit_protect();
 drop trigger if exists audit_case_summary_protect on audit_case_summary;
 create trigger audit_case_summary_protect before update or delete on audit_case_summary for each row execute procedure audit_protect();
+drop trigger if exists legal_hold_protect on legal_hold;
+create trigger legal_hold_protect before update or delete on legal_hold for each row execute procedure audit_protect();

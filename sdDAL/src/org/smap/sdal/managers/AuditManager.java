@@ -434,17 +434,17 @@ public class AuditManager {
 		if(years <= 0) {
 			years = DEFAULT_KEEP_YEARS;
 		}
-		return purge(sd, "erased_at < now() - make_interval(years => ?)", years);
+		return purge(sd, "erased_at < now() - make_interval(years => ?)", years, false);
 	}
 
 	/*
 	 * Remove all the audit of an organisation, when it is deleted
 	 */
 	public int purgeOrganisation(Connection sd, int oId) throws SQLException {
-		return purge(sd, "o_id = ?", oId);
+		return purge(sd, "o_id = ?", oId, true);
 	}
 
-	private int purge(Connection sd, String where, int param) throws SQLException {
+	private int purge(Connection sd, String where, int param, boolean holds) throws SQLException {
 
 		boolean autoCommit = sd.getAutoCommit();
 		int count = 0;
@@ -463,6 +463,13 @@ public class AuditManager {
 			try (PreparedStatement pstmt = sd.prepareStatement("delete from audit_erasure where " + where)) {
 				pstmt.setInt(1, param);
 				count = pstmt.executeUpdate();
+			}
+			if(holds) {
+				// The organisation's legal holds go with it
+				try (PreparedStatement pstmt = sd.prepareStatement("delete from legal_hold where " + where)) {
+					pstmt.setInt(1, param);
+					pstmt.executeUpdate();
+				}
 			}
 			try (PreparedStatement pstmt = sd.prepareStatement("select set_config('smap.audit_purge', 'off', true)")) {
 				pstmt.execute();

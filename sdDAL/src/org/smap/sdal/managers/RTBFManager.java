@@ -289,6 +289,20 @@ public class RTBFManager {
 			pstmtAllForms = sd.prepareStatement(sqlAllForms);
 			pstmtPiiCols  = sd.prepareStatement(sqlPiiCols);
 
+			/*
+			 * Nothing is redacted if any of the records is under legal hold
+			 */
+			LegalHoldManager lhm = new LegalHoldManager(null);
+			for (Map.Entry<String, List<Integer>> entry : byTable.entrySet()) {
+				pstmtFormInfo.setString(1, entry.getKey());
+				pstmtFormInfo.setString(2, user);
+				ResultSet rsHold = pstmtFormInfo.executeQuery();
+				if (!rsHold.next()) continue;
+				HashSet<String> heldThreads = new HashSet<>();
+				readRecords(cResults, entry.getKey(), new ArrayList<>(entry.getValue()), heldThreads, new HashSet<>());
+				lhm.checkCases(sd, rsHold.getInt("s_id"), heldThreads);
+			}
+
 			for (Map.Entry<String, List<Integer>> entry : byTable.entrySet()) {
 				String         tableName = entry.getKey();
 				List<Integer>  prikeys   = entry.getValue();

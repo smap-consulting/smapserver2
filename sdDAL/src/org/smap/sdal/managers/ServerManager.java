@@ -258,6 +258,17 @@ public class ServerManager {
 
 			if(delTables != null && delTables.equals("yes")) {
 
+				// Nothing is erased while it is under legal hold
+				ArrayList<String> surveyTables = new ArrayList<>();
+				try (PreparedStatement pstmtTables = sd.prepareStatement("select table_name from form where s_id = ?")) {
+					pstmtTables.setInt(1, sId);
+					ResultSet rsTables = pstmtTables.executeQuery();
+					while(rsTables.next()) {
+						surveyTables.add(rsTables.getString(1));
+					}
+				}
+				new LegalHoldManager(localisation).checkSurvey(sd, sId, surveyTables);
+
 				// The erasure is recorded, and the history of its records kept without content
 				erasure = am.start(sd, "auto erase".equals(user) ? AuditManager.AUTO_ERASE : AuditManager.ERASE, user, sId, null);
 
