@@ -31,6 +31,8 @@ import jakarta.ws.rs.core.Response.Status;
 
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
+import org.smap.sdal.managers.AuditManager;
+import org.smap.sdal.model.AuditErasure;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.Utilities.SDDataSource;
@@ -150,27 +152,37 @@ public class SurveyResults extends Application {
 				
 				/*
 				 * Delete data from each form
+				 * The erasure is recorded, and the history of its records kept without content
 				 */
-				for(String tableName : tableList) {				
+				AuditManager am = new AuditManager();
+				AuditErasure erasure = am.start(sd, AuditManager.DELETE_RESULTS, request.getRemoteUser(), sId, null);
+				String basePath = GeneralUtilityMethods.getBasePath(request);
+				try {
+					for(String tableName : tableList) {				
 
-					// Validate table name to prevent SQL injection
-					if(!org.smap.sdal.managers.SurveyManager.isValidTableName(tableName)) {
-						throw new ApplicationException("Invalid table name: " + tableName);
+						// Validate table name to prevent SQL injection
+						if(!org.smap.sdal.managers.SurveyManager.isValidTableName(tableName)) {
+							throw new ApplicationException("Invalid table name: " + tableName);
+						}
+
+						am.eraseTable(sd, connectionRel, erasure, tableName, basePath);
+					
+						sql = "DROP TABLE IF EXISTS " + tableName;
+						log.info("*********************************  Delete table contents and drop table: " + sql);
+					
+					
+						try {if (stmtRel != null) {stmtRel.close();}} catch (SQLException e) {}
+						stmtRel = connectionRel.createStatement();
+						try {
+							stmtRel.executeUpdate(sql);
+						} catch (Exception e) {
+							log.info("Error deleting table: " + e.getMessage());
+						}
+						log.info("userevent: " + request.getRemoteUser() + " : delete results : " + tableName + " in survey : "+ sId); 
+						lm.writeLog(sd, sId, request.getRemoteUser(), LogManager.DELETE, "Delete results: " + tableName  + " in survey : "+ sId, 0, request.getServerName());
 					}
-					
-					sql = "DROP TABLE IF EXISTS " + tableName;
-					log.info("*********************************  Delete table contents and drop table: " + sql);
-					
-					
-					try {if (stmtRel != null) {stmtRel.close();}} catch (SQLException e) {}
-					stmtRel = connectionRel.createStatement();
-					try {
-						stmtRel.executeUpdate(sql);
-					} catch (Exception e) {
-						log.info("Error deleting table: " + e.getMessage());
-					}
-					log.info("userevent: " + request.getRemoteUser() + " : delete results : " + tableName + " in survey : "+ sId); 
-					lm.writeLog(sd, sId, request.getRemoteUser(), LogManager.DELETE, "Delete results: " + tableName  + " in survey : "+ sId, 0, request.getServerName());
+				} finally {
+					am.complete(sd, erasure);
 				}
 				
 				/*

@@ -160,7 +160,7 @@ public class SubmissionEventManager {
 	 */
 	private boolean hasReopened(Connection sd, String thread, String instanceId) throws SQLException {
 		try (PreparedStatement pstmt = sd.prepareStatement("select count(*) from record_event "
-				+ "where key = ? and event = ? and instanceid = ?")) {
+				+ "where key = ? and event = ? and instanceid = ? and erased_at is null")) {
 			pstmt.setString(1, thread);
 			pstmt.setString(2, RecordEventManager.CASE_REOPENED);
 			pstmt.setString(3, instanceId);
@@ -173,7 +173,8 @@ public class SubmissionEventManager {
 		String sql = "select count(*) from record_event "
 				+ "where key = ? "
 				+ "and event = ? "
-				+ "and strpos(changes, ?) > 0";
+				+ "and strpos(changes, ?) > 0 "
+				+ "and erased_at is null";
 		PreparedStatement pstmt = null;
 		try {
 			pstmt = sd.prepareStatement(sql);

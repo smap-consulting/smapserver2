@@ -24,6 +24,7 @@ public class ServerData {
 	public int ratelimit;
 	public double password_strength;
 	public int keep_erased_days;
+	public int keep_audit_years = 7;		// Years the audit of erased data is kept
 	public String css;
 	public boolean sec_mgr_del;
 	public String turnstile_site_key;

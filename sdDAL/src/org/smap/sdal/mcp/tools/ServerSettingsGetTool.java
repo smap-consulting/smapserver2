@@ -69,6 +69,7 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		limits.put("apiMaxRecords", s.getMaxRecords());
 		limits.put("passwordEntropyBits", s.password_strength);
 		limits.put("keepErasedDays", s.keep_erased_days);
+		limits.put("keepAuditYears", s.keep_audit_years);
 
 		Map<String, Object> mcp = new LinkedHashMap<>();
 		mcp.put("enabled", s.mcp_enabled);
@@ -113,6 +114,7 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		text.append("\n- minimum password entropy: ").append(s.password_strength)
 				.append(s.password_strength == 0 ? " - no strength check at all" : " bits");
 		text.append("\n- erased data kept for: ").append(s.keep_erased_days).append(" day(s)");
+		text.append("\n- audit of erased data kept for: ").append(s.keep_audit_years).append(" year(s)");
 
 		text.append("\n\nMCP");
 		text.append("\n- server: ").append(s.mcp_enabled ? "on" : "OFF");

@@ -394,6 +394,7 @@ public class RTBFManager {
 				 */
 				RecordEventManager rem = new RecordEventManager();
 				attachments.addAll(rem.redactEvents(sd, tableName, threads));
+				int eventsRedacted = rem.getRedactedCount();
 				for (String a : attachments) {
 					if (AttachmentStore.delete(basePath, a)) {
 						filesRemoved++;
@@ -415,6 +416,11 @@ public class RTBFManager {
 				for (String instanceId : instanceIds) {
 					filesRemoved += redactSubmissions(sd, basePath, instanceId, piiNames, piiMediaNames);
 				}
+
+				// The redaction is kept in the audit of erasures, without saying who it was about
+				ArrayList<String> tables = new ArrayList<>();
+				tables.add(tableName);
+				new AuditManager().recordRedaction(sd, user, sId, tables, prikeys.size(), eventsRedacted);
 			}
 		} finally {
 			try { if (pstmtFormInfo != null) pstmtFormInfo.close(); } catch (SQLException e) {}

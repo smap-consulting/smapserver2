@@ -237,7 +237,7 @@ public class CaseStatusManager {
 			return null;
 		}
 		try (PreparedStatement pstmt = sd.prepareStatement("select changes from record_event "
-				+ "where key = ? and event = ? order by id desc limit 1")) {
+				+ "where key = ? and event = ? and erased_at is null order by id desc limit 1")) {
 			pstmt.setString(1, thread);
 			pstmt.setString(2, RecordEventManager.CASE_CLOSED);
 			ResultSet rs = pstmt.executeQuery();

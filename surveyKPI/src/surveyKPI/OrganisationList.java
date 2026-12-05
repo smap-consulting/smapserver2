@@ -46,6 +46,7 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.HtmlSanitise;
 import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.Utilities.Secrets;
+import org.smap.sdal.managers.AuditManager;
 import org.smap.sdal.managers.CssManager;
 import org.smap.sdal.managers.CsvTableManager;
 import org.smap.sdal.managers.LogManager;
@@ -1531,6 +1532,9 @@ public class OrganisationList extends Application {
 				pstmt.setInt(1, o.id);
 				log.info("Delete organisation logs: " + pstmt.toString());
 				pstmt.executeUpdate();
+
+				// The audit of the organisation's erased data goes with it
+				new AuditManager().purgeOrganisation(sd, o.id);
 				
 			    // Delete the organisation shared resources - not necessary
 			    CsvTableManager tm = new CsvTableManager(sd, localisation);

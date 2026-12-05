@@ -2968,7 +2968,7 @@ public class SubRelationalDB extends Subscriber {
 			pstmt.close();
 			pstmt = sd.prepareStatement("select u.ident, to_char(re.event_time, 'YYYY-MM-DD HH24:MI:SS TZ') "
 					+ "from record_event re left outer join users u on u.id = re.changed_by "
-					+ "where re.key = ? and re.event in ('created', 'changes') "
+					+ "where re.key = ? and re.event in ('created', 'changes') and re.erased_at is null "
 					+ "order by re.id desc limit 1");
 			pstmt.setString(1, GeneralUtilityMethods.getThread(cRel, table, instance));
 			rs = pstmt.executeQuery();

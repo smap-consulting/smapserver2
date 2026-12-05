@@ -194,7 +194,8 @@ public class Server extends Application {
 				+ "wa_app_secret = ?,"
 				+ "wa_verify_token = ?,"
 				+ "wa_api_version = ?,"
-				+ "self_registration = ? ";
+				+ "self_registration = ?, "
+				+ "keep_audit_years = ? ";
 
 		PreparedStatement pstmt = null;
 
@@ -205,8 +206,8 @@ public class Server extends Application {
 				+ "sharepoint_url, sharepoint_client_id, sharepoint_realm, sharepoint_cert_pem,"
 				+ "sharepoint_auth_type, sharepoint_username, sharepoint_password, sharepoint_domain,"
 				+ "mcp_enabled, mcp_client_registration, mcp_max_rows, mcp_token_ttl, mcp_allow_access,"
-				+ "wa_access_token, wa_app_secret, wa_verify_token, wa_api_version, self_registration)"
-				+ " values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+				+ "wa_access_token, wa_app_secret, wa_verify_token, wa_api_version, self_registration, keep_audit_years)"
+				+ " values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 		PreparedStatement pstmtInsert = null;
 		
 		try {
@@ -220,6 +221,11 @@ public class Server extends Application {
 			
 			// The browser only has a placeholder for a secret that it did not change
 			data.keepSecrets(new ServerManager().getServer(sd, localisation));
+
+			// The audit of erased data must be kept for a while, it cannot be switched off
+			if(data.keep_audit_years < 1 || data.keep_audit_years > 100) {
+				throw new Exception(localisation.getString("audit_years"));
+			}
 			
 			// Add the updated data
 			pstmt = sd.prepareStatement(sql);
@@ -261,6 +267,7 @@ public class Server extends Application {
 			pstmt.setString(36, data.wa_verify_token);
 			pstmt.setString(37, data.wa_api_version);
 			pstmt.setBoolean(38, data.self_registration);
+			pstmt.setInt(39, data.keep_audit_years);
 			int count = pstmt.executeUpdate();
 
 			if(count == 0) {
@@ -303,6 +310,7 @@ public class Server extends Application {
 				pstmtInsert.setString(36, data.wa_verify_token);
 				pstmtInsert.setString(37, data.wa_api_version);
 				pstmtInsert.setBoolean(38, data.self_registration);
+				pstmtInsert.setInt(39, data.keep_audit_years);
 				pstmtInsert.executeUpdate();
 			}
 			

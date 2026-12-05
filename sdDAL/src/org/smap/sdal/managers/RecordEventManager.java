@@ -397,6 +397,20 @@ public class RecordEventManager {
 	public ArrayList<DataItemChangeEvent> getChangeEvents(Connection sd, String tz, String tableName, 
 			String key,
 			boolean forDevice) throws SQLException {
+		return getEvents(sd, tz, tableName, key, 0, forDevice);
+	}
+
+	/*
+	 * The events kept for a case whose data was erased, without their content
+	 */
+	public ArrayList<DataItemChangeEvent> getErasedEvents(Connection sd, String tz, int erasureId, String key) throws SQLException {
+		return getEvents(sd, tz, null, key, erasureId, false);
+	}
+
+	private ArrayList<DataItemChangeEvent> getEvents(Connection sd, String tz, String tableName, 
+			String key,
+			int erasureId,
+			boolean forDevice) throws SQLException {
 		
 		ArrayList<DataItemChangeEvent> events = new ArrayList<DataItemChangeEvent> ();
 		
@@ -431,7 +445,7 @@ public class RecordEventManager {
 				+ "to_char(timezone(?, re.event_time), 'YYYY-MM-DD HH24:MI:SS') as event_time "
 				+ "from record_event re "
 				+ "left join oauth_client c on c.client_id = re.agent "
-				+ "where re.table_name = ? "
+				+ (erasureId > 0 ? "where re.erasure_id = ? " : "where re.table_name = ? and re.erased_at is null ")
 				+ "and re.key = ? "
 				+ "order by re.event_time desc";
 		PreparedStatement pstmt = null;
@@ -441,7 +455,11 @@ public class RecordEventManager {
 		try {
 			pstmt = sd.prepareStatement(sql);
 			pstmt.setString(1, tz);
-			pstmt.setString(2, tableName);
+			if(erasureId > 0) {
+				pstmt.setInt(2, erasureId);
+			} else {
+				pstmt.setString(2, tableName);
+			}
 			pstmt.setString(3, key);
 			log.fine("Get changes: " + pstmt.toString());
 			ResultSet rs = pstmt.executeQuery();
@@ -568,6 +586,7 @@ public class RecordEventManager {
 				+ "to_char(timezone(?, event_time), 'YYYY-MM-DD HH24:MI:SS') as event_time "
 				+ "from record_event "
 				+ "where table_name = ? "
+				+ "and erased_at is null "
 				+ "and ((event = 'created' and change_survey = ?) or (event = 'changes' and change_survey = ?)) ");
 		PreparedStatement pstmt = null;
 		
@@ -679,6 +698,8 @@ public class RecordEventManager {
 			"channel", "inbound", "ts", "sentAt"));
 	private static final Set<String> KEEP_NOTIFICATION = new HashSet<>(java.util.Arrays.asList(
 			"target"));
+	private static final Set<String> KEEP_CASE_STATE = new HashSet<>(java.util.Arrays.asList(
+			"instance", "from", "to", "caseSurvey"));
 	private static final Pattern ATTACHMENT = Pattern.compile("attachments/[A-Za-z0-9_\\-]+/[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9]+)?");
 
 	/*
@@ -688,17 +709,40 @@ public class RecordEventManager {
 	 *  replies, so the caller can remove them
 	 */
 	public Set<String> redactEvents(Connection sd, String tableName, Collection<String> threads) throws SQLException {
+		if(threads == null || threads.isEmpty()) {
+			redactedCount = 0;
+			return new LinkedHashSet<>();
+		}
+		return redact(sd, tableName, threads, 0);
+	}
+
+	/*
+	 * Remove the content of every event of a table whose data is being erased
+	 * The events are kept, marked as erased and linked to the record of the erasure, and can no longer be changed
+	 * Who had a closed case is also removed, the case summary keeps them as user ids
+	 */
+	public Set<String> eraseTableEvents(Connection sd, String tableName, int erasureId) throws SQLException {
+		return redact(sd, tableName, null, erasureId);
+	}
+
+	/*
+	 * The number of events the last redaction changed
+	 */
+	public int getRedactedCount() {
+		return redactedCount;
+	}
+	private int redactedCount = 0;
+
+	private Set<String> redact(Connection sd, String tableName, Collection<String> threads, int erasureId) throws SQLException {
 
 		Set<String> attachments = new LinkedHashSet<>();
-		if(threads == null || threads.isEmpty()) {
-			return attachments;
-		}
+		boolean erase = erasureId > 0;
 
 		String sql = "select id, event, changes, task, message, notification, description "
 				+ "from record_event "
 				+ "where table_name = ? "
-				+ "and key = any(?) "
-				+ "and redacted_at is null";
+				+ (threads != null ? "and key = any(?) " : "")
+				+ (erase ? "and erased_at is null" : "and redacted_at is null and erased_at is null");
 		String sqlUpdate = "update record_event set "
 				+ "changes = ?, "
 				+ "task = ?, "
@@ -706,14 +750,17 @@ public class RecordEventManager {
 				+ "notification = ?, "
 				+ "description = ?, "
 				+ "msg = null, "
-				+ "redacted_at = now() "
+				+ "redacted_at = coalesce(redacted_at, now()) "
+				+ (erase ? ", erased_at = now(), erasure_id = ? " : "")
 				+ "where id = ?";
 
 		try (PreparedStatement pstmt = sd.prepareStatement(sql);
 				PreparedStatement pstmtUpdate = sd.prepareStatement(sqlUpdate)) {
 
 			pstmt.setString(1, tableName);
-			pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
+			if(threads != null) {
+				pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
+			}
 			ResultSet rs = pstmt.executeQuery();
 			int count = 0;
 			while(rs.next()) {
@@ -730,19 +777,31 @@ public class RecordEventManager {
 				/*
 				 * The close and reopen events hold who had the case, so it can be given back on reopen,
 				 * and their description says which status closed it.  Neither is about the subject.
+				 * When the data is erased the case cannot be reopened so who had it is removed.
 				 */
 				boolean caseState = CASE_CLOSED.equals(event) || CASE_REOPENED.equals(event);
+				String keptChanges;
+				if(caseState) {
+					keptChanges = erase ? keepOnly(changes, KEEP_CASE_STATE) : changes;
+				} else {
+					keptChanges = keepOnly(changes, KEEP_CHANGES);
+				}
 
-				pstmtUpdate.setString(1, caseState ? changes : keepOnly(changes, KEEP_CHANGES));
-				pstmtUpdate.setString(2, keepOnly(task, KEEP_TASK));
-				pstmtUpdate.setString(3, keepOnly(message, KEEP_MESSAGE));
-				pstmtUpdate.setString(4, keepOnly(notification, KEEP_NOTIFICATION));
-				pstmtUpdate.setString(5, caseState ? description : null);
-				pstmtUpdate.setInt(6, rs.getInt("id"));
+				int idx = 1;
+				pstmtUpdate.setString(idx++, keptChanges);
+				pstmtUpdate.setString(idx++, keepOnly(task, KEEP_TASK));
+				pstmtUpdate.setString(idx++, keepOnly(message, KEEP_MESSAGE));
+				pstmtUpdate.setString(idx++, keepOnly(notification, KEEP_NOTIFICATION));
+				pstmtUpdate.setString(idx++, caseState ? description : null);
+				if(erase) {
+					pstmtUpdate.setInt(idx++, erasureId);
+				}
+				pstmtUpdate.setInt(idx++, rs.getInt("id"));
 				pstmtUpdate.executeUpdate();
 				count++;
 			}
-			log.info("Removed the content of " + count + " events of " + tableName);
+			redactedCount = count;
+			log.info((erase ? "Erased" : "Removed") + " the content of " + count + " events of " + tableName);
 		}
 		return attachments;
 	}
@@ -804,22 +863,6 @@ public class RecordEventManager {
 			return out;
 		}
 		return null;		// A bare value at the top is content
-	}
-
-	public void deleteTableEvents(Connection sd, String tableName) throws SQLException {
-		
-		String sql = "delete from record_event where table_name = ?";
-		PreparedStatement pstmt = null;
-		
-		try {
-			pstmt = sd.prepareStatement(sql);
-			pstmt.setString(1, tableName);
-			log.fine("Delete record events for a table: " + pstmt.toString());
-			pstmt.executeUpdate();
-			
-		} finally {
-			if(pstmt != null) try{pstmt.close();}catch(Exception e) {};
-		}
 	}
 
 }

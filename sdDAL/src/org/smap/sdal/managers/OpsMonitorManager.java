@@ -1809,7 +1809,7 @@ public class OpsMonitorManager {
 			return;
 		}
 		try (PreparedStatement pstmt = sd.prepareStatement("select key, count(*) from record_event "
-				+ "where event = ? and key = any(?) group by key")) {
+				+ "where event = ? and key = any(?) and erased_at is null group by key")) {
 			pstmt.setString(1, RecordEventManager.CASE_REOPENED);
 			pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
 			ResultSet rs = pstmt.executeQuery();

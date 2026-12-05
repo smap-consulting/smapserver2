@@ -1,0 +1,22 @@
+{
+  "name": "audit-erase",
+  "group": "data-protection",
+  "description": "Audit kept after data is erased (docs admin-data-protection.rst, 27.01). A record is submitted and changed in the console so it has history, then the survey's results are deleted. The erasure must be listed in Erased data with its records, cases and events counted; the case must be kept as a summary with its event counts; and its history must be kept without the answers, still saying which question changed. Needs an organisation administrator who can delete results. Deletes the test survey's results each run.",
+  "kind": "cm",
+  "harness": "audit-erase.js",
+  "page": "/app/tasks/log.html",
+  "prefix": "aud",
+  "survey": {
+    "name": "Audit erase test",
+    "questions": [
+      { "type": "text", "name": "ae_name", "label": "Name" },
+      { "type": "text", "name": "ae_note", "label": "Note" }
+    ]
+  },
+  "parts": [
+    { "part": "setup" },
+    { "part": "submit", "wait": 120 },
+    { "part": "erase" },
+    { "part": "check" }
+  ]
+}

@@ -27,6 +27,7 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.legacy.IE;
 import org.smap.sdal.legacy.SurveyInstance;
 import org.smap.sdal.legacy.SurveyTemplate;
+import org.smap.sdal.managers.AuditManager;
 import org.smap.sdal.managers.ActionManager;
 import org.smap.sdal.managers.ForeignKeyManager;
 import org.smap.sdal.managers.KeyManager;
@@ -492,6 +493,9 @@ public class SubscriberBatch {
 					// Prune fire-once alert guards for cases that are now closed
 					pruneClosedCaseAlerts(dbc.results);
 
+					// Remove the audit of erasures older than the server keeps it
+					purgeOldAudit(dbc.sd, localisation);
+
 					// Clear out OAuth clients that registered and were never used, and spent codes
 					reapOAuth(dbc.sd);
 
@@ -864,6 +868,18 @@ public class SubscriberBatch {
 		} finally {
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 
+		}
+	}
+
+	/*
+	 * Remove the audit of erased data once it is older than the server's keep_audit_years
+	 */
+	private void purgeOldAudit(Connection sd, ResourceBundle localisation) {
+		try {
+			ServerData sdata = new ServerManager().getServer(sd, localisation);
+			new AuditManager().purgeOld(sd, sdata.keep_audit_years);
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
 		}
 	}
 

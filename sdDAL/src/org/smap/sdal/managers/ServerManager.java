@@ -15,6 +15,7 @@ import java.util.logging.Logger;
 
 import org.apache.commons.io.FileUtils;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
+import org.smap.sdal.model.AuditErasure;
 import org.smap.sdal.model.ServerData;
 
 /*****************************************************************************
@@ -90,13 +91,15 @@ public class ServerManager {
 			int apiMaxRecords,
 			double passwordStrength,
 			int keepErasedDays,
+			int keepAuditYears,
 			String userIdent) throws SQLException {
 
 		String sql = "update server set "
 				+ "max_rate = ?, "
 				+ "api_max_records = ?, "
 				+ "password_strength = ?, "
-				+ "keep_erased_days = ?";
+				+ "keep_erased_days = ?, "
+				+ "keep_audit_years = ?";
 
 		PreparedStatement pstmt = null;
 		try {
@@ -105,6 +108,7 @@ public class ServerManager {
 			pstmt.setInt(2, apiMaxRecords);
 			pstmt.setDouble(3, passwordStrength);
 			pstmt.setInt(4, keepErasedDays);
+			pstmt.setInt(5, keepAuditYears);
 			log.info("Update server limits by " + userIdent + ": " + pstmt.toString());
 			pstmt.executeUpdate();
 		} finally {
@@ -137,6 +141,7 @@ public class ServerManager {
 				+ "max_rate,"
 				+ "password_strength,"
 				+ "keep_erased_days,"
+				+ "coalesce(keep_audit_years, 7) as keep_audit_years,"
 				+ "css,"
 				+ "email_type,"
 				+ "sec_mgr_del,"
@@ -186,6 +191,7 @@ public class ServerManager {
 				data.ratelimit = rs.getInt("max_rate");
 				data.password_strength = rs.getDouble("password_strength");
 				data.keep_erased_days = rs.getInt("keep_erased_days");
+				data.keep_audit_years = rs.getInt("keep_audit_years");
 				data.css = rs.getString("css");
 				data.email_type = rs.getString("email_type");
 				data.sec_mgr_del = rs.getBoolean("sec_mgr_del");
@@ -243,12 +249,17 @@ public class ServerManager {
 		ResultSet resultSet = null;
 		
 		SurveyManager surveyManager = new SurveyManager(localisation, "UTC");
+		AuditManager am = new AuditManager();
+		AuditErasure erasure = null;
 
 		try {
 
 			boolean nonEmptyDataTables = false;
 
 			if(delTables != null && delTables.equals("yes")) {
+
+				// The erasure is recorded, and the history of its records kept without content
+				erasure = am.start(sd, "auto erase".equals(user) ? AuditManager.AUTO_ERASE : AuditManager.ERASE, user, sId, null);
 
 				lm.writeLog(sd, sId, user, LogManager.ERASE, "Delete survey " + surveyDisplayName + " and its results", 0, null);
 				log.fine("userevent: " + user + " : hard delete survey : " + surveyDisplayName);
@@ -298,6 +309,11 @@ public class ServerManager {
 						Statement stmtRel = null;
 						try {
 							if(delData || (rowCount == 0)) {
+								/*
+								 * Keep a summary of its cases and remove the content of their history
+								 */
+								am.eraseTable(sd, rel, erasure, tableName, basePath);
+
 								if(GeneralUtilityMethods.tableExists(sd, tableName)) {
 									// Validate table name to prevent SQL injection
 									if(!SurveyManager.isValidTableName(tableName)) {
@@ -308,12 +324,6 @@ public class ServerManager {
 									stmtRel = rel.createStatement();
 									stmtRel.executeUpdate(sql);	
 								}
-								
-								/*
-								 * Delete record event entries for this table
-								 */
-								RecordEventManager rem = new RecordEventManager();
-								rem.deleteTableEvents(sd, tableName);
 								
 								/*
 								 * Delete records of notifications for this table
@@ -470,11 +480,10 @@ public class ServerManager {
 
 
 		} finally {
+			am.complete(sd, erasure);
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 			try {if (pstmtCompound != null) {pstmtCompound.close();}} catch (SQLException e) {}
 		}
 	}
-	
-	
 
 }

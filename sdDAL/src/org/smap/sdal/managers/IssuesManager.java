@@ -107,7 +107,7 @@ public class IssuesManager {
 				+ "join form f on f.table_name = e.table_name and f.parentform = 0 "
 				+ "join survey s on s.s_id = f.s_id "
 				+ "join project p on p.id = s.p_id "
-				+ "where e.event = 'conflict' and e.status = 'unresolved' "
+				+ "where e.event = 'conflict' and e.status = 'unresolved' and e.erased_at is null "
 				+ "and s.s_id in (" + USER_SURVEYS + ") "
 				+ (securityManager ? "" : bundleRbacSql("s.group_survey_ident"))
 				+ "order by e.id desc, s.s_id "

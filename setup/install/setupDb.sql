@@ -127,6 +127,7 @@ create TABLE server (
 	doc_server_user text,
 	doc_server_password text,
 	keep_erased_days integer default 0,
+	keep_audit_years integer default 7,			-- Years the audit of erased data is kept
 	billing_enabled boolean default false,
 	css text,
 	password_strength decimal default 25.0,			-- Minimum entropy in bits, rejects admin / admin
@@ -960,11 +961,14 @@ CREATE TABLE record_event (
 	task_id integer,							-- Record if this is an task event	
 	ses_message_id text,						-- Message ID from AWS SES response
 	redacted_at TIMESTAMP WITH TIME ZONE,		-- Set when the content of the event was removed
+	erased_at TIMESTAMP WITH TIME ZONE,			-- Set when the record's data was erased, the event is then kept without its content
+	erasure_id integer,							-- The audit_erasure that erased it
 	event_time TIMESTAMP WITH TIME ZONE			-- Time and date of event
 	);
 CREATE INDEX record_event_key ON record_event(key);
 create index idx_record_event_table_name on record_event (table_name);
 create unique index if not exists record_event_ses_message_id_idx on record_event(ses_message_id) where ses_message_id is not null;
+create index if not exists idx_record_event_erasure on record_event(erasure_id) where erasure_id is not null;
 ALTER TABLE record_event OWNER TO ws;
 
 
@@ -2438,3 +2442,75 @@ CREATE TABLE mcp_pending_action (
 	);
 CREATE INDEX idx_mcp_pending_expires ON mcp_pending_action(expires);
 ALTER TABLE mcp_pending_action OWNER TO ws;
+
+-- Audit kept after a survey's data is erased, see sd.sql
+create sequence if not exists audit_erasure_seq start 1;
+alter sequence audit_erasure_seq owner to ws;
+create table if not exists audit_erasure (
+	id integer default nextval('audit_erasure_seq') constraint pk_audit_erasure primary key,
+	o_id integer,
+	p_id integer,
+	s_id integer,
+	survey_ident text,
+	survey_name text,
+	group_survey_ident text,
+	how text,							-- erase, auto_erase, delete_results, rtbf, disposal
+	reason text,
+	erased_by text,
+	erased_at timestamp with time zone default now(),
+	tables text,						-- json array of the tables erased
+	records integer default 0,
+	cases integer default 0,
+	events integer default 0,
+	completed_at timestamp with time zone	-- the erasure record cannot be changed once complete
+	);
+alter table audit_erasure owner to ws;
+create index if not exists idx_audit_erasure_org on audit_erasure(o_id, erased_at);
+
+create sequence if not exists audit_case_summary_seq start 1;
+alter sequence audit_case_summary_seq owner to ws;
+create table if not exists audit_case_summary (
+	id integer default nextval('audit_case_summary_seq') constraint pk_audit_case_summary primary key,
+	erasure_id integer references audit_erasure(id) on delete cascade,
+	table_name text,
+	thread text,
+	created timestamp with time zone,
+	closed timestamp with time zone,
+	closing_status text,
+	owners text,						-- json array of user ids
+	event_counts text					-- json object, event type to count
+	);
+alter table audit_case_summary owner to ws;
+create index if not exists idx_audit_case_summary_erasure on audit_case_summary(erasure_id);
+
+-- The audit can only be removed by the purge, which sets smap.audit_purge for its transaction.
+-- Changes to erased history are ignored.
+create or replace function audit_protect() returns trigger language plpgsql as $$
+begin
+	if coalesce(current_setting('smap.audit_purge', true), '') = 'on' then
+		if TG_OP = 'DELETE' then return old; end if;
+		return new;
+	end if;
+	if TG_TABLE_NAME = 'record_event' then
+		if TG_OP = 'DELETE' then
+			raise exception 'Record history is kept and cannot be deleted';
+		end if;
+		if old.erased_at is not null then
+			return null;
+		end if;
+		return new;
+	end if;
+	if TG_TABLE_NAME = 'audit_erasure' and old.completed_at is null then
+		if TG_OP = 'DELETE' then return old; end if;
+		return new;
+	end if;
+	raise exception '% cannot be changed', TG_TABLE_NAME;
+end;
+$$;
+alter function audit_protect() owner to ws;
+drop trigger if exists record_event_protect on record_event;
+create trigger record_event_protect before update or delete on record_event for each row execute procedure audit_protect();
+drop trigger if exists audit_erasure_protect on audit_erasure;
+create trigger audit_erasure_protect before update or delete on audit_erasure for each row execute procedure audit_protect();
+drop trigger if exists audit_case_summary_protect on audit_case_summary;
+create trigger audit_case_summary_protect before update or delete on audit_case_summary for each row execute procedure audit_protect();
