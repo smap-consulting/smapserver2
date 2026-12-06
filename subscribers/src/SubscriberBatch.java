@@ -29,6 +29,7 @@ import org.smap.sdal.legacy.SurveyInstance;
 import org.smap.sdal.legacy.SurveyTemplate;
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.managers.AuditManager;
+import org.smap.sdal.managers.LogRetentionManager;
 import org.smap.sdal.managers.RetentionManager;
 import org.smap.sdal.managers.ActionManager;
 import org.smap.sdal.managers.ForeignKeyManager;
@@ -412,6 +413,7 @@ public class SubscriberBatch {
 					if(disposed > 0) {
 						log.info("Retention: " + disposed + " cases disposed of");
 					}
+					applyLogRetention(dbc.sd, localisation);
 				}
 				exportDhis2Data(dbc.sd, dbc.results);
 				
@@ -885,6 +887,18 @@ public class SubscriberBatch {
 		} finally {
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 
+		}
+	}
+
+	/*
+	 * Archive and remove log entries and user trails older than the server keeps them
+	 */
+	private void applyLogRetention(Connection sd, ResourceBundle localisation) {
+		try {
+			ServerData sdata = new ServerManager().getServer(sd, localisation);
+			new LogRetentionManager().apply(sd, sdata);
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
 		}
 	}
 

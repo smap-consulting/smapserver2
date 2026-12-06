@@ -244,7 +244,8 @@ counts and failures when the output would be long, as the tool truncates it.
    its release part even when an earlier part fails, so no hold is left in place.  retention needs a server owner
    who is a security manager and organisation administrator; it disposes of its own survey's cases only, as of two months
    ahead, and its cleanup part removes the retention and deletes the survey's results, so run cleanup even when an earlier
-   part fails.
+   part fails.  log-retention needs a server owner; its saves are all meant to be refused, and one that is accepted is
+   put back at once.
 4. Do not submit forms.  Tests leave no data, apart from the settings-secrets write checks, which
    put the setting they use back as it was, the records and tasks the xss test keeps in its own
    survey, the records and trail the dashboard-map test keeps, the records and grid the

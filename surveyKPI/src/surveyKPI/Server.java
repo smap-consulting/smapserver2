@@ -226,6 +226,10 @@ public class Server extends Application {
 			if(data.keep_audit_years < 1 || data.keep_audit_years > 100) {
 				throw new Exception(localisation.getString("audit_years"));
 			}
+			String logKeep = data.checkLogRetention();
+			if(logKeep != null) {
+				throw new Exception(localisation.getString(logKeep));
+			}
 			
 			// Add the updated data
 			pstmt = sd.prepareStatement(sql);
@@ -314,6 +318,8 @@ public class Server extends Application {
 				pstmtInsert.executeUpdate();
 			}
 			
+			new ServerManager().updateLogRetention(sd, data, request.getRemoteUser());
+
 			// Set the css custom styling file
 			cm.setCurrentCssFile(data.css, 0);
 

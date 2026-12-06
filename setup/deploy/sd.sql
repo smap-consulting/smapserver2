@@ -921,7 +921,7 @@ alter table server add column if not exists mcp_allow_access boolean default fal
 -- Code" instead of spending its note on attribution and its event on the fact that a program was
 -- involved.  Null for anything a person did themselves, which is most entries.
 alter table log add column if not exists agent text;
--- log_archive must match log column for column.  archive.sql moves rows with
+-- log_archive must match log column for column.  LogRetentionManager moves rows with
 -- "insert into log_archive select * from archived_rows", which is positional and has no column
 -- list, so a column on one and not the other stops archiving outright - loudly, which is the right
 -- way round: the alternative of naming the columns would quietly archive everything except the new
@@ -1209,3 +1209,12 @@ CREATE TABLE IF NOT EXISTS retention_disposed (
 	);
 ALTER TABLE retention_disposed OWNER TO ws;
 CREATE INDEX IF NOT EXISTS retention_disposed_bundle ON retention_disposed(group_survey_ident, thread);
+
+-- Log retention: how long log entries and user trails are kept, applied daily by the forward subscriber
+-- in place of archive.sql
+alter table server add column if not exists keep_log_days integer default 365;
+alter table server add column if not exists keep_view_log_days integer default 100;
+alter table server add column if not exists keep_log_archive_years integer default 7;
+alter table server add column if not exists keep_trail_days integer default 100;
+create index if not exists log_archive_time_key on log_archive(log_time);
+create index if not exists idx_user_trail_time on user_trail(event_time);

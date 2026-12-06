@@ -128,6 +128,10 @@ create TABLE server (
 	doc_server_password text,
 	keep_erased_days integer default 0,
 	keep_audit_years integer default 7,			-- Years the audit of erased data is kept
+	keep_log_days integer default 365,			-- Days log entries stay in the log before they are archived
+	keep_view_log_days integer default 100,		-- Days views and other routine entries stay before they are archived
+	keep_log_archive_years integer default 7,	-- Years archived log entries are kept, 0 for ever
+	keep_trail_days integer default 100,		-- Days user trail points are kept
 	billing_enabled boolean default false,
 	css text,
 	password_strength decimal default 25.0,			-- Minimum entropy in bits, rejects admin / admin
@@ -303,9 +307,10 @@ create TABLE log_archive (
 	note text,
 	measure int default 0,		-- In the case of translate this would be the number of characters
 	server text,
-	agent text,					-- Must match log: archive.sql moves rows with select *, positionally
+	agent text,					-- Must match log: LogRetentionManager moves rows with select *, positionally
 	ref text
 	);
+CREATE INDEX log_archive_time_key ON log_archive(log_time);
 ALTER TABLE log_archive OWNER TO ws;
 
 DROP TABLE IF EXISTS project CASCADE;
@@ -1488,6 +1493,7 @@ CREATE TABLE public.user_trail (
 );
 SELECT AddGeometryColumn('user_trail', 'the_geom', 4326, 'POINT', 2);
 create index idx_user_trail_u_id on user_trail(u_id);
+create index idx_user_trail_time on user_trail(event_time);
 ALTER TABLE public.user_trail OWNER TO ws;
 
 DROP SEQUENCE IF EXISTS log_report_seq CASCADE;

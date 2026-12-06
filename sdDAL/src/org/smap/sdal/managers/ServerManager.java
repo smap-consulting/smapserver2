@@ -116,6 +116,27 @@ public class ServerManager {
 		}
 	}
 
+	/*
+	 * How long log entries and user trails are kept, checked by the caller with ServerData.checkLogRetention
+	 */
+	public void updateLogRetention(Connection sd, ServerData data, String userIdent) throws SQLException {
+
+		String sql = "update server set "
+				+ "keep_log_days = ?, "
+				+ "keep_view_log_days = ?, "
+				+ "keep_log_archive_years = ?, "
+				+ "keep_trail_days = ?";
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setInt(1, data.keep_log_days);
+			pstmt.setInt(2, data.keep_view_log_days);
+			pstmt.setInt(3, data.keep_log_archive_years);
+			pstmt.setInt(4, data.keep_trail_days);
+			log.info("Update log retention by " + userIdent + ": " + pstmt.toString());
+			pstmt.executeUpdate();
+		}
+	}
+
 	public ServerData getServer(Connection sd, ResourceBundle l) {
 
 		localisation = l;
@@ -142,6 +163,10 @@ public class ServerManager {
 				+ "password_strength,"
 				+ "keep_erased_days,"
 				+ "coalesce(keep_audit_years, 7) as keep_audit_years,"
+				+ "coalesce(keep_log_days, 365) as keep_log_days,"
+				+ "coalesce(keep_view_log_days, 100) as keep_view_log_days,"
+				+ "coalesce(keep_log_archive_years, 7) as keep_log_archive_years,"
+				+ "coalesce(keep_trail_days, 100) as keep_trail_days,"
 				+ "css,"
 				+ "email_type,"
 				+ "sec_mgr_del,"
@@ -192,6 +217,10 @@ public class ServerManager {
 				data.password_strength = rs.getDouble("password_strength");
 				data.keep_erased_days = rs.getInt("keep_erased_days");
 				data.keep_audit_years = rs.getInt("keep_audit_years");
+				data.keep_log_days = rs.getInt("keep_log_days");
+				data.keep_view_log_days = rs.getInt("keep_view_log_days");
+				data.keep_log_archive_years = rs.getInt("keep_log_archive_years");
+				data.keep_trail_days = rs.getInt("keep_trail_days");
 				data.css = rs.getString("css");
 				data.email_type = rs.getString("email_type");
 				data.sec_mgr_del = rs.getBoolean("sec_mgr_del");

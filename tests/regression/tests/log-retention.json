@@ -1,0 +1,19 @@
+{
+	"name": "log-retention",
+	"group": "data-protection",
+	"description": "Log retention server settings (docs admin-settings.rst Security, 27.01). The four settings are read back with valid values. Saves with a period out of range, or with views kept longer than all log entries, are refused with their message and change nothing. Needs a server owner. Changes no settings: a save that is wrongly accepted is put back at once.",
+	"kind": "cm",
+	"harness": "log-retention.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "logret",
+	"refused": [
+		{ "name": "log days 0", "set": { "keep_log_days": 0 }, "expect": "3650 days" },
+		{ "name": "trail days 3651", "set": { "keep_trail_days": 3651 }, "expect": "3650 days" },
+		{ "name": "archive years 101", "set": { "keep_log_archive_years": 101 }, "expect": "100 years" },
+		{ "name": "archive years -1", "set": { "keep_log_archive_years": -1 }, "expect": "100 years" },
+		{ "name": "views longer than all", "set": { "keep_view_log_days": "logPlus1" }, "expect": "at least as long as views" }
+	],
+	"parts": [
+		{ "part": "check" }
+	]
+}

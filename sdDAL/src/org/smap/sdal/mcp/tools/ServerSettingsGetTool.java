@@ -70,6 +70,10 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		limits.put("passwordEntropyBits", s.password_strength);
 		limits.put("keepErasedDays", s.keep_erased_days);
 		limits.put("keepAuditYears", s.keep_audit_years);
+		limits.put("keepLogDays", s.keep_log_days);
+		limits.put("keepViewLogDays", s.keep_view_log_days);
+		limits.put("keepLogArchiveYears", s.keep_log_archive_years);
+		limits.put("keepTrailDays", s.keep_trail_days);
 
 		Map<String, Object> mcp = new LinkedHashMap<>();
 		mcp.put("enabled", s.mcp_enabled);
@@ -115,6 +119,11 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 				.append(s.password_strength == 0 ? " - no strength check at all" : " bits");
 		text.append("\n- erased data kept for: ").append(s.keep_erased_days).append(" day(s)");
 		text.append("\n- audit of erased data kept for: ").append(s.keep_audit_years).append(" year(s)");
+		text.append("\n- log entries archived after: ").append(s.keep_log_days).append(" day(s), views and other "
+				+ "routine entries after ").append(s.keep_view_log_days).append(" day(s)");
+		text.append("\n- archived log entries kept for: ").append(s.keep_log_archive_years == 0 ? "ever"
+				: s.keep_log_archive_years + " year(s)");
+		text.append("\n- user trail points kept for: ").append(s.keep_trail_days).append(" day(s)");
 
 		text.append("\n\nMCP");
 		text.append("\n- server: ").append(s.mcp_enabled ? "on" : "OFF");
