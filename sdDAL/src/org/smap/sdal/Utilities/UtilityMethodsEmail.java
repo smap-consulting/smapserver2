@@ -35,7 +35,6 @@ import org.smap.sdal.model.Organisation;
 import org.smap.sdal.model.SmtpEmailServer;
 import org.smap.sdal.model.Survey;
 
-import com.google.common.io.Files;
 
 
 public class UtilityMethodsEmail {
@@ -690,7 +689,7 @@ public class UtilityMethodsEmail {
 		 * Ensure that the thumbs directory exists
 		 */
 		try {
-			Files.createParentDirs(new File(dest));
+			java.nio.file.Files.createDirectories(new File(dest).toPath().getParent());
 		} catch (IOException e1) {
 			e1.printStackTrace();
 		}
