@@ -129,6 +129,12 @@ public class AuditManager {
 			log.log(Level.SEVERE, "Case summaries of " + tableName, ex);
 		}
 
+		try {
+			new CaseLinkManager(null).deleteForTables(sd, java.util.Collections.singletonList(tableName));
+		} catch (Exception ex) {
+			log.log(Level.SEVERE, "Case links of " + tableName, ex);
+		}
+
 		/*
 		 * The history is erased even if the summary failed, it must not outlive the data
 		 */
@@ -201,6 +207,11 @@ public class AuditManager {
 			e.cases += writeCaseSummaries(sd, cResults, e.id, tableName, threads);
 		} catch (Exception ex) {
 			log.log(Level.SEVERE, "Case summaries of " + tableName, ex);
+		}
+		try {
+			new CaseLinkManager(null).deleteForThreads(sd, tableName, threads);
+		} catch (Exception ex) {
+			log.log(Level.SEVERE, "Case links of cases of " + tableName, ex);
 		}
 		try {
 			attachments.addAll(new RecordEventManager().eraseThreadEvents(sd, tableName, threads, e.id));
@@ -475,6 +486,7 @@ public class AuditManager {
 	 * Remove all the audit of an organisation, when it is deleted
 	 */
 	public int purgeOrganisation(Connection sd, int oId) throws SQLException {
+		new CaseLinkManager(null).deleteForOrganisation(sd, oId);
 		return purge(sd, "o_id = ?", oId, true);
 	}
 

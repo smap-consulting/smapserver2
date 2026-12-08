@@ -1,0 +1,33 @@
+{
+	"name": "case-links",
+	"group": "case-management",
+	"description": "Links between cases (docs cm-links.rst, 27.01). Two cases in one survey and one in another. A related link across the surveys and a duplicate link within one are added; linking a case to itself, linking two linked cases again and an unknown type are refused. Each case shows the link from its own side, search finds the other case and treats SQL-like text literally, the link follows a case when it is updated, and both timelines record it. Removing the related link takes it from both cases and records it in both timelines; removing it again is refused. Keeps both surveys and the four records each run adds.",
+	"kind": "cm",
+	"harness": "case-links.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "cl",
+	"survey": {
+		"name": "Case links test",
+		"questions": [
+			{ "type": "text", "name": "cl_name", "label": "Name" }
+		]
+	},
+	"surveyB": {
+		"name": "Case links test B",
+		"questions": [
+			{ "type": "text", "name": "clb_name", "label": "Name" }
+		]
+	},
+	"refused": [
+		{ "name": "link to itself", "from": "a1", "to": "a1", "type": "related", "expect": "itself" },
+		{ "name": "already linked", "from": "b1", "to": "a1", "type": "parent", "expect": "already linked" },
+		{ "name": "unknown type", "from": "a2", "to": "b1", "type": "sibling", "expect": "link type" }
+	],
+	"removedExpect": "already been removed",
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "submit", "wait": 120 },
+		{ "part": "link", "wait": 120 },
+		{ "part": "remove" }
+	]
+}

@@ -2572,3 +2572,29 @@ drop trigger if exists audit_case_summary_protect on audit_case_summary;
 create trigger audit_case_summary_protect before update or delete on audit_case_summary for each row execute procedure audit_protect();
 drop trigger if exists legal_hold_protect on legal_hold;
 create trigger legal_hold_protect before update or delete on legal_hold for each row execute procedure audit_protect();
+
+-- Links between cases, removed rather than deleted so the history stays
+CREATE SEQUENCE IF NOT EXISTS case_link_seq START 1;
+ALTER SEQUENCE case_link_seq OWNER TO ws;
+
+CREATE TABLE IF NOT EXISTS case_link (
+	id integer DEFAULT NEXTVAL('case_link_seq') CONSTRAINT pk_case_link PRIMARY KEY,
+	o_id integer,
+	link_type text,				-- related || duplicate (a is a duplicate of b) || parent (a is the parent of b)
+	a_survey text,				-- The survey the record was linked from
+	a_group text,
+	a_table text,
+	a_thread text,
+	b_survey text,
+	b_group text,
+	b_table text,
+	b_thread text,
+	note text,
+	created_by text,
+	created_at TIMESTAMP WITH TIME ZONE,
+	removed_by text,
+	removed_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE case_link OWNER TO ws;
+CREATE INDEX IF NOT EXISTS case_link_a ON case_link(a_thread);
+CREATE INDEX IF NOT EXISTS case_link_b ON case_link(b_thread);
