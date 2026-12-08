@@ -1,0 +1,39 @@
+{
+	"name": "people-index",
+	"group": "case-management",
+	"description": "People index (docs cm-people.rst, 27.01). A survey with a complainant in the main form and suspects in a repeat. Roles using a question not marked as personal data, an unknown form, or nothing to identify a person are refused. Five cases each run, with names unique to the run: the same id number joins the complainant of two cases and a suspect of two cases automatically; a similar name with the same date of birth and the same name with no date of birth are suggested, the same name with a different date of birth is not. Search by phone and by id number written differently finds the person, SQL-like text finds nobody. The issues report lists a suggestion. Rejecting one suggestion and confirming the other joins only the confirmed case; separating it again leaves it on its own and not suggested. Updating a case without its suspect removes the suspect from it. Saving the roles again indexes the existing records again and keeps each person. Keeps the survey and the records each run adds.",
+	"kind": "cm",
+	"harness": "people-index.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "pix",
+	"survey": {
+		"name": "People index test",
+		"questions": [
+			{ "type": "text", "name": "px_name", "label": "Complainant", "pii": "pii" },
+			{ "type": "text", "name": "px_phone", "label": "Phone", "pii": "pii" },
+			{ "type": "text", "name": "px_idn", "label": "Id number", "pii": "pii" },
+			{ "type": "date", "name": "px_dob", "label": "Date of birth", "pii": "pii" },
+			{ "type": "text", "name": "px_note", "label": "Note" },
+			{ "type": "begin repeat", "name": "px_suspects", "label": "Suspects" },
+			{ "type": "text", "name": "px_s_name", "label": "Suspect name", "pii": "pii" },
+			{ "type": "text", "name": "px_s_idn", "label": "Suspect id", "pii": "pii" },
+			{ "type": "end repeat", "name": "", "label": "" }
+		]
+	},
+	"roles": [
+		{ "name": "Complainant", "form": "main", "nameQuestions": ["px_name"], "phoneQuestion": "px_phone", "idQuestion": "px_idn", "dobQuestion": "px_dob" },
+		{ "name": "Suspect", "form": "px_suspects", "nameQuestions": ["px_s_name"], "idQuestion": "px_s_idn" }
+	],
+	"refused": [
+		{ "name": "not personal data", "role": { "name": "X", "form": "main", "nameQuestions": ["px_note"] }, "expect": "personal data" },
+		{ "name": "unknown form", "role": { "name": "X", "form": "nowhere", "nameQuestions": ["px_name"] }, "expect": "not in this bundle" },
+		{ "name": "nothing to identify", "role": { "name": "X", "form": "main", "nameQuestions": [] }, "expect": "needs a name" }
+	],
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "submit", "wait": 180 },
+		{ "part": "match" },
+		{ "part": "decide", "wait": 120 },
+		{ "part": "rebuild", "wait": 180 }
+	]
+}

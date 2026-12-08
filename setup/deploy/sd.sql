@@ -1244,3 +1244,74 @@ CREATE TABLE IF NOT EXISTS case_link (
 ALTER TABLE case_link OWNER TO ws;
 CREATE INDEX IF NOT EXISTS case_link_a ON case_link(a_thread);
 CREATE INDEX IF NOT EXISTS case_link_b ON case_link(b_thread);
+
+-- People mentioned in cases, read from the questions a bundle's person roles name.  A copy of personal data that
+-- can always be rebuilt from the records, deleted with them.  Mentions with the same person_id are one person.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE SEQUENCE IF NOT EXISTS person_mention_seq START 1;
+ALTER SEQUENCE person_mention_seq OWNER TO ws;
+CREATE SEQUENCE IF NOT EXISTS person_seq START 1;
+ALTER SEQUENCE person_seq OWNER TO ws;
+
+CREATE TABLE IF NOT EXISTS person_mention (
+	id integer DEFAULT NEXTVAL('person_mention_seq') CONSTRAINT pk_person_mention PRIMARY KEY,
+	o_id integer,
+	person_id integer,
+	group_survey_ident text,	-- The bundle
+	s_ident text,				-- A survey of the bundle, for access checks
+	main_table text,			-- The bundle's main table, which the case is in
+	table_name text,			-- The form the person is in
+	thread text,				-- The case
+	role_key text,				-- The role definition that found it
+	row_key text,				-- The repeat row, main for the main form
+	role text,					-- The role, its name or the answer naming it
+	name text,					-- As entered
+	name_norm text,
+	dob text,					-- yyyy-mm-dd
+	phone_norm text,
+	id_norm text,
+	email_norm text,
+	updated_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE person_mention OWNER TO ws;
+CREATE UNIQUE INDEX IF NOT EXISTS person_mention_key ON person_mention(table_name, thread, role_key, row_key);
+CREATE INDEX IF NOT EXISTS person_mention_person ON person_mention(person_id);
+CREATE INDEX IF NOT EXISTS person_mention_group ON person_mention(group_survey_ident, thread);
+CREATE INDEX IF NOT EXISTS person_mention_main ON person_mention(main_table, thread);
+CREATE INDEX IF NOT EXISTS person_mention_phone ON person_mention(o_id, phone_norm) where phone_norm is not null;
+CREATE INDEX IF NOT EXISTS person_mention_idn ON person_mention(o_id, id_norm) where id_norm is not null;
+CREATE INDEX IF NOT EXISTS person_mention_email ON person_mention(o_id, email_norm) where email_norm is not null;
+CREATE INDEX IF NOT EXISTS person_mention_name ON person_mention USING gin (name_norm gin_trgm_ops);
+
+-- Pairs of mentions that may be the same person: suggested, then confirmed or rejected.  A rejected pair stops
+-- the two people being suggested or joined again
+CREATE SEQUENCE IF NOT EXISTS person_match_seq START 1;
+ALTER SEQUENCE person_match_seq OWNER TO ws;
+CREATE TABLE IF NOT EXISTS person_match (
+	id integer DEFAULT NEXTVAL('person_match_seq') CONSTRAINT pk_person_match PRIMARY KEY,
+	o_id integer,
+	mention_a integer REFERENCES person_mention(id) ON DELETE CASCADE,
+	mention_b integer REFERENCES person_mention(id) ON DELETE CASCADE,
+	score real,
+	status text,				-- suggested || confirmed || rejected
+	created_at TIMESTAMP WITH TIME ZONE,
+	decided_by text,
+	decided_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE person_match OWNER TO ws;
+CREATE INDEX IF NOT EXISTS person_match_a ON person_match(mention_a);
+CREATE INDEX IF NOT EXISTS person_match_b ON person_match(mention_b);
+CREATE INDEX IF NOT EXISTS person_match_status ON person_match(o_id, status);
+
+-- Bundles whose existing records are to be indexed, worked through in batches in the background
+CREATE TABLE IF NOT EXISTS person_index_job (
+	group_survey_ident text CONSTRAINT pk_person_index_job PRIMARY KEY,
+	o_id integer,
+	requested_at TIMESTAMP WITH TIME ZONE,
+	last_prikey integer default 0,
+	done_cases integer default 0,
+	total_cases integer default 0,
+	finished_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE person_index_job OWNER TO ws;

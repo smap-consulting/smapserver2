@@ -139,6 +139,9 @@ public class SubmissionEventManager {
 				pstmtDone.executeUpdate();
 			}
 			
+			// The people index of bundles whose roles changed, a batch at a time
+			new PersonIndexManager(null).processJobs(sd, cResults);
+
 			/*
 			 * Clean up old data
 			 */
@@ -291,6 +294,9 @@ public class SubmissionEventManager {
 							ident,
 							instanceId);
 				}
+
+				// The people the case mentions
+				new PersonIndexManager(localisation).indexSubmission(sd, cResults, ident, thread, instanceId);
 
 				// Apply Tasks
 				TaskManager tm = new TaskManager(localisation, "UTC");

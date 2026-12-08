@@ -430,6 +430,7 @@ public class RTBFManager {
 				 */
 				RecordEventManager rem = new RecordEventManager();
 				attachments.addAll(rem.redactEvents(sd, tableName, threads));
+				new PersonIndexManager(null).deleteForThreads(sd, tableName, threads);
 				int tableEvents = rem.getRedactedCount();
 				eventsRedacted += tableEvents;
 				for (String a : attachments) {

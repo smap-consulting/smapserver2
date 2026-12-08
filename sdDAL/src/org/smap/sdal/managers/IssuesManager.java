@@ -34,6 +34,8 @@ import com.google.gson.Gson;
  *   notification_orphan   an enabled notification whose survey or bundle has been deleted
  *   task_deleted_user     open tasks assigned to a user that has been deleted
  *   task_not_sent         task emails that could not be sent
+ *   person_suggestion     two people in cases who may be the same person, to confirm or reject
+ *   person_shared         a phone or id number used by so many names that it does not join people
  *
  * Errors that repeat, such as a notification failing on every submission, are one issue with a count.
  */
@@ -51,7 +53,9 @@ public class IssuesManager {
 	public static final String TASK_DELETED_USER = "task_deleted_user";
 	public static final String TASK_NOT_SENT = "task_not_sent";
 	public static final String ASSIGNED_NOT_CASE = "assigned_not_case";
-	public static final String EXPRESSION = "expression";			// A rule or server calculation that does not work
+	public static final String EXPRESSION = "expression";
+	public static final String PERSON_SUGGESTION = "person_suggestion";
+	public static final String PERSON_SHARED = "person_shared";			// A rule or server calculation that does not work
 
 	private static final String PERIOD = "30 days";
 	private static final int LIMIT = 1000;		// Per kind of issue
@@ -86,11 +90,48 @@ public class IssuesManager {
 		try { addOrphanNotifications(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: orphan notifications", e); }
 		try { addTaskIssues(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: tasks", e); }
 		try { addAssignedNotCases(sd, user, securityManager, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: assigned records not cases", e); }
+		try { addPeople(sd, cResults, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: people", e); }
 
 		for (OpsIssue i : issues) {
 			i.typeLabel = label("iss_" + i.type, i.type);
 		}
 		return issues;
+	}
+
+	/*
+	 * People who may be the same person, shown to a user who can see both, and values that are too common to
+	 * join people
+	 */
+	private void addPeople(Connection sd, Connection cResults, String user, List<OpsIssue> issues) throws Exception {
+		int oId = GeneralUtilityMethods.getOrganisationId(sd, user);
+		PersonIndexManager pim = new PersonIndexManager(localisation);
+		for (Object[] s : pim.getSuggestions(sd, oId, 100)) {
+			int a = (int) s[1];
+			int b = (int) s[3];
+			String nameA = pim.visibleName(sd, cResults, a, user, tz);
+			String nameB = nameA == null ? null : pim.visibleName(sd, cResults, b, user, tz);
+			if (nameA == null || nameB == null) {
+				continue;
+			}
+			OpsIssue i = new OpsIssue(PERSON_SUGGESTION);
+			i.item = nameA + " / " + nameB;
+			i.detail = label("iss_person_suggestion_detail", "May be the same person");
+			i.last = s[7] == null ? null : s[7].toString().substring(0, 16);
+			i.fixUrl = "/app/tasks/people.html?person=" + a;
+			issues.add(i);
+		}
+		for (Object[] v : pim.getSharedValues(sd, oId, 20)) {
+			int person = (int) v[2];
+			if (pim.visibleName(sd, cResults, person, user, tz) == null) {
+				continue;
+			}
+			OpsIssue i = new OpsIssue(PERSON_SHARED);
+			i.item = label("phone".equals(v[0]) ? "pi_phone" : "pi_id", (String) v[0]);
+			i.detail = label("iss_person_shared_detail", "Used by %s1 names, so it does not join people")
+					.replace("%s1", String.valueOf(v[1]));
+			i.fixUrl = "/app/tasks/people.html?person=" + person;
+			issues.add(i);
+		}
 	}
 
 	/*

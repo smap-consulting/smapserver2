@@ -91,6 +91,29 @@ public class DSARManager {
 						liveStyle, historyStyle, deletedStyle);
 			}
 
+			// The people index, which copies personal data from the forms
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, user);
+			ArrayList<String[]> mentions = new PersonIndexManager(localisation).forDsar(sd, oId, identifier);
+			if (!mentions.isEmpty()) {
+				Sheet ps = wb.createSheet("People index");
+				Row hr = ps.createRow(0);
+				String[] heads = {"Role", "Name", "Date of birth", "Phone", "Id number", "Email", "Survey", "Case"};
+				for (int i = 0; i < heads.length; i++) {
+					Cell c = hr.createCell(i);
+					c.setCellValue(heads[i]);
+					c.setCellStyle(headerStyle);
+				}
+				int rowIdx = 1;
+				for (String[] m : mentions) {
+					Row r = ps.createRow(rowIdx++);
+					for (int i = 0; i < m.length; i++) {
+						Cell c = r.createCell(i);
+						c.setCellValue(m[i] == null ? "" : m[i]);
+						c.setCellStyle(i >= 1 && i <= 5 ? piiStyle : plainStyle);
+					}
+				}
+			}
+
 			// If nothing matched, add a placeholder sheet so the file is valid
 			if (wb.getNumberOfSheets() == 0) {
 				Sheet empty = wb.createSheet("No results");

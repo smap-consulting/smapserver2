@@ -87,6 +87,12 @@ public class CaseManagementSettings {
 		return statusQuestion != null && statusQuestion.trim().length() > 0 && !getClosedStatuses().isEmpty();
 	}
 
+	/*
+	 * The people the bundle's forms mention, each found by a role.  Null in a save that does not mention them,
+	 * which keeps the stored roles.
+	 */
+	public java.util.List<PersonRole> personRoles;
+
 	public boolean allowsMultipleAssignees() {
 		return multipleAssignees != null && multipleAssignees;
 	}

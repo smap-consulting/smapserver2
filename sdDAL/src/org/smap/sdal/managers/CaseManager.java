@@ -327,6 +327,24 @@ public class CaseManager {
 				}
 			}
 		}
+		/*
+		 * Person roles, kept as they are by a save that does not mention them.  A change indexes the bundle's
+		 * existing records again.
+		 */
+		boolean rolesChanged = false;
+		{
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			java.util.List<org.smap.sdal.model.PersonRole> before = existing != null && existing.settings != null
+					? existing.settings.personRoles : null;
+			if(settings.personRoles == null) {
+				settings.personRoles = before;
+			} else {
+				new PersonIndexManager(localisation).checkRoles(sd, group_survey_ident, settings.personRoles);
+				String b = before == null || before.isEmpty() ? "[]" : gson.toJson(before);
+				rolesChanged = !b.equals(gson.toJson(settings.personRoles));
+			}
+		}
+
 		if(settings.retentionMonths != null && (settings.retentionMonths < 0 || settings.retentionMonths > 1200)) {
 			throw new ApplicationException(localisation.getString("rt_months"));
 		}
@@ -366,6 +384,9 @@ public class CaseManager {
 				pstmt.setString(3, group_survey_ident);
 				log.fine("SQL: " + pstmt.toString());
 				pstmt.executeUpdate();
+			}
+			if(rolesChanged) {
+				new PersonIndexManager(localisation).rolesChanged(sd, group_survey_ident, settings.personRoles);
 			}
 			
 		}  finally {		

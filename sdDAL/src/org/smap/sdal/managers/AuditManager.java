@@ -131,6 +131,7 @@ public class AuditManager {
 
 		try {
 			new CaseLinkManager(null).deleteForTables(sd, java.util.Collections.singletonList(tableName));
+			new PersonIndexManager(null).deleteForTables(sd, java.util.Collections.singletonList(tableName));
 		} catch (Exception ex) {
 			log.log(Level.SEVERE, "Case links of " + tableName, ex);
 		}
@@ -210,6 +211,7 @@ public class AuditManager {
 		}
 		try {
 			new CaseLinkManager(null).deleteForThreads(sd, tableName, threads);
+			new PersonIndexManager(null).deleteForThreads(sd, tableName, threads);
 		} catch (Exception ex) {
 			log.log(Level.SEVERE, "Case links of cases of " + tableName, ex);
 		}
@@ -487,6 +489,7 @@ public class AuditManager {
 	 */
 	public int purgeOrganisation(Connection sd, int oId) throws SQLException {
 		new CaseLinkManager(null).deleteForOrganisation(sd, oId);
+		new PersonIndexManager(null).deleteForOrganisation(sd, oId);
 		return purge(sd, "o_id = ?", oId, true);
 	}
 
