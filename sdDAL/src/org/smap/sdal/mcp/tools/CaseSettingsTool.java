@@ -102,6 +102,7 @@ public class CaseSettingsTool extends AbstractMcpTool {
 		data.put("criticalityQuestion", cms.settings.criticalityQuestion == null
 				? "(none set)" : cms.settings.criticalityQuestion);
 		data.put("multipleAssignees", cms.settings.allowsMultipleAssignees());
+		data.put("linkedReferences", cms.settings.allowsLinkedReferences());
 
 		List<Map<String, Object>> alerts = new ArrayList<>();
 		if(cms.alerts != null) {

@@ -96,4 +96,14 @@ public class CaseManagementSettings {
 	public boolean allowsMultipleAssignees() {
 		return multipleAssignees != null && multipleAssignees;
 	}
+
+	/*
+	 * Whether the people a case is assigned to get a reference to the cases it is linked to as related, parent or
+	 * child.  Off by default.  Null in a save that does not mention it, which keeps the stored value.
+	 */
+	public Boolean linkedReferences;
+
+	public boolean allowsLinkedReferences() {
+		return linkedReferences != null && linkedReferences;
+	}
 }

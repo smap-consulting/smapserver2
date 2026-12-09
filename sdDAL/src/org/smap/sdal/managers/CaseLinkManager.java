@@ -281,6 +281,7 @@ public class CaseLinkManager {
 			}
 		}
 		writeEvents(sd, cResults, LINK_ADDED, user, type, a, b, note);
+		syncReferences(sd, cResults, a, b, user);
 		return id;
 	}
 
@@ -323,6 +324,16 @@ public class CaseLinkManager {
 			pstmt.executeUpdate();
 		}
 		writeEvents(sd, cResults, LINK_REMOVED, user, type, a, b, null);
+		syncReferences(sd, cResults, a, b, user);
+	}
+
+	/*
+	 * The people the two cases are assigned to may gain or lose a reference to the other
+	 */
+	private void syncReferences(Connection sd, Connection cResults, End a, End b, String user) {
+		new LinkReferenceManager(localisation).syncQuietly(sd, cResults, new LinkReferenceManager.CaseRef[] {
+				new LinkReferenceManager.CaseRef(a.group, a.table, a.thread, a.survey),
+				new LinkReferenceManager.CaseRef(b.group, b.table, b.thread, b.survey)}, user);
 	}
 
 	/*

@@ -281,7 +281,11 @@ public class CaseManager {
 	/*
 	 * Update a Case Management Setting
 	 */
-	public void updateSettings(Connection sd, 
+	/*
+	 * Returns true if the save turned linked references on or off, when the caller brings the bundle's link
+	 * references into line with LinkReferenceManager.syncBundle
+	 */
+	public boolean updateSettings(Connection sd, 
 			String user,
 			String group_survey_ident,
 			CaseManagementSettings settings) throws Exception {
@@ -311,6 +315,19 @@ public class CaseManager {
 			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
 			settings.multipleAssignees = existing != null && existing.settings != null
 					&& existing.settings.allowsMultipleAssignees() ? Boolean.TRUE : null;
+		}
+
+		/*
+		 * Linked references: kept as they are by a save that does not mention them
+		 */
+		boolean linkedReferencesChanged;
+		{
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			boolean before = existing != null && existing.settings != null && existing.settings.allowsLinkedReferences();
+			if(settings.linkedReferences == null) {
+				settings.linkedReferences = before ? Boolean.TRUE : null;
+			}
+			linkedReferencesChanged = before != settings.allowsLinkedReferences();
 		}
 
 		/*
@@ -393,7 +410,7 @@ public class CaseManager {
 			try {if (pstmt != null) {pstmt.close();} } catch (SQLException e) {	}
 			
 		}
-
+		return linkedReferencesChanged;
 	}
 	
 	/*
@@ -911,7 +928,7 @@ public class CaseManager {
 						+ "values ((select id from users where ident = ?), ?, ?, ?, ?, 'owner', false, ?, ?, ?) "
 						+ "on conflict (assignee_ident, group_survey_ident, thread) do update set "		// A reference becomes an owner
 						+ "access = 'owner', read_only = false, survey_ident = excluded.survey_ident, "
-						+ "source = excluded.source, created_by = excluded.created_by, via_role = excluded.via_role")) {
+						+ "source = excluded.source, created_by = excluded.created_by, via_role = excluded.via_role, via_link = null")) {
 					for(String u : removed) {
 						del.setString(1, groupSurveyIdent);
 						del.setString(2, thread);
@@ -962,6 +979,20 @@ public class CaseManager {
 				MessagingManager mm = new MessagingManager(null);
 				for(String u : removed) {
 					mm.userChange(sd, u);
+				}
+
+				/*
+				 * References to linked cases follow who owns the case.  A failure there is logged and undone
+				 * without stopping the assignment.
+				 */
+				java.sql.Savepoint sp = sd.setSavepoint();
+				try {
+					new LinkReferenceManager(localisation).syncAround(sd, cResults, groupSurveyIdent, tablename, thread,
+							requestingUser);
+					sd.releaseSavepoint(sp);
+				} catch (Exception e) {
+					log.log(java.util.logging.Level.SEVERE, "Link references", e);
+					try { sd.rollback(sp); } catch (SQLException ex) {}
 				}
 			}
 

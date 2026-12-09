@@ -1315,3 +1315,6 @@ CREATE TABLE IF NOT EXISTS person_index_job (
 	finished_at TIMESTAMP WITH TIME ZONE
 	);
 ALTER TABLE person_index_job OWNER TO ws;
+
+-- The survey of the linked case whose assignee was given a reference to this case, for references from case links
+alter table record_user add column if not exists via_link text;

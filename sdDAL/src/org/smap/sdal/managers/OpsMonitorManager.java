@@ -1916,7 +1916,8 @@ public class OpsMonitorManager {
 		if(c.thread != null) {
 			String tz = GeneralUtilityMethods.getOrganisationTZ(sd, oId);
 			try (PreparedStatement p = sd.prepareStatement("select ru.assignee_ident, u.name, ru.access, ru.source, ru.via_role, "
-					+ "ru.created_by, to_char(timezone(?, ru.created_at), 'YYYY-MM-DD HH24:MI') as added "
+					+ "ru.created_by, to_char(timezone(?, ru.created_at), 'YYYY-MM-DD HH24:MI') as added, "
+					+ "(select s.display_name from survey s where s.ident = ru.via_link) as via_link "
 					+ "from record_user ru left join users u on u.ident = ru.assignee_ident "
 					+ "where ru.group_survey_ident = ? and ru.thread = ? "
 					+ "order by case when ru.access = 'owner' then 0 else 1 end, ru.assignee_ident")) {
@@ -1933,6 +1934,7 @@ public class OpsMonitorManager {
 					person.viaRole = rs.getString(5);
 					person.addedBy = rs.getString(6);
 					person.added = rs.getString(7);
+					person.viaLink = rs.getString(8);
 					c.people.add(person);
 				}
 			}
