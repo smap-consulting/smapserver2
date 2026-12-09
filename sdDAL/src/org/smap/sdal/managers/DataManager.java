@@ -447,8 +447,10 @@ public class DataManager {
 							data.put(name, value);
 						} else if (c.type.equals("decimal")) {
 							Double dValue = rs.getDouble(i + 1);
-							dValue = Math.round(dValue * 10000.0) / 10000.0;
-							data.put(name, dValue);
+							if(!rs.wasNull()) {	// Not answered, getDouble() returns 0
+								dValue = Math.round(dValue * 10000.0) / 10000.0;
+								data.put(name, dValue);
+							}
 						} else if (c.type.equals("dateTime")) {
 							String value = rs.getString(i + 1);
 							if (value != null) {

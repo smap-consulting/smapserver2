@@ -5095,8 +5095,12 @@ public class SurveyManager {
 							}
 						} else if (c.type.equals("decimal")) {
 							Double dValue = rs.getDouble(i + 1);
-							dValue = Math.round(dValue * 10000.0) / 10000.0;
-							value = String.valueOf(dValue);
+							if(rs.wasNull()) {
+								value = "";	// Not answered, getDouble() returns 0
+							} else {
+								dValue = Math.round(dValue * 10000.0) / 10000.0;
+								value = String.valueOf(dValue);
+							}
 						} else if (c.type.equals("dateTime")) {
 							value = rs.getString(i + 1);
 							if (value != null) {
