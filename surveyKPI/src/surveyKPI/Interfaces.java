@@ -113,7 +113,7 @@ public class Interfaces extends Application {
 			new InterfaceManager().delete(sd, oId, id);
 			return Response.ok().build();
 		} catch (IllegalArgumentException e) {
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 			return Response.serverError().build();
@@ -139,7 +139,7 @@ public class Interfaces extends Application {
 			HashMap<String, Object> result = new InterfaceManager().test(sd, oId, id);
 			return Response.ok(new GsonBuilder().disableHtmlEscaping().create().toJson(result)).build();
 		} catch (IllegalArgumentException e) {
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 			return Response.serverError().build();
@@ -195,12 +195,19 @@ public class Interfaces extends Application {
 			int newId = new InterfaceManager().save(sd, oId, in);
 			return Response.ok("{\"id\":" + newId + "}").build();
 		} catch (IllegalArgumentException e) {
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 			return Response.serverError().build();
 		} finally {
 			SDDataSource.closeConnection(conn, sd);
 		}
+	}
+
+	/*
+	 * Some exceptions carry no message, give the type instead so the reply is never empty
+	 */
+	private static String message(Exception e) {
+		return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 	}
 }

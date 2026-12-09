@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -137,7 +138,7 @@ public class WfpGatewayManager {
 				.header("Accept", "application/json")
 				.GET()
 				.build();
-		HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+		HttpResponse<String> resp = send(req);
 		if(resp.statusCode() == 401) {
 			clearToken(i.id);		// Revoked or expired early, the next call fetches a new one
 		}
@@ -145,6 +146,27 @@ public class WfpGatewayManager {
 			throw new Exception("WFP Gateway: HTTP " + resp.statusCode() + " " + shorten(resp.body()));
 		}
 		return JsonParser.parseString(resp.body());
+	}
+
+	/*
+	 * Network failures often have no message, an unknown host for one, so say which host
+	 * could not be reached and why
+	 */
+	private HttpResponse<String> send(HttpRequest req) throws Exception {
+		try {
+			return client.send(req, HttpResponse.BodyHandlers.ofString());
+		} catch (IOException e) {
+			Throwable c = e;
+			String msg = null;
+			while(c != null && msg == null) {
+				msg = c.getMessage();
+				if(msg == null) {
+					msg = c.getCause() == null ? c.getClass().getSimpleName() : null;
+				}
+				c = c.getCause();
+			}
+			throw new Exception("Not reachable: " + req.uri().getHost() + ": " + msg);
+		}
 	}
 
 	private String getToken(Interface i) throws Exception {
@@ -175,7 +197,7 @@ public class WfpGatewayManager {
 				.header("Accept", "application/json")
 				.POST(HttpRequest.BodyPublishers.ofString(form.toString()))
 				.build();
-		HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+		HttpResponse<String> resp = send(req);
 		if(resp.statusCode() < 200 || resp.statusCode() >= 300) {
 			throw new Exception("WFP token request failed: HTTP " + resp.statusCode() + " " + shorten(resp.body()));
 		}

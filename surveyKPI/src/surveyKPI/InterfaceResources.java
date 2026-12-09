@@ -123,7 +123,7 @@ public class InterfaceResources extends Application {
 					getLocalisation(sd, request));
 			return Response.ok().build();
 		} catch (ApplicationException e) {
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 			return Response.serverError().build();
@@ -158,8 +158,8 @@ public class InterfaceResources extends Application {
 				return Response.ok(new Gson().toJson(result)).build();
 			} catch (Exception e) {
 				log.info("Interface resource sync failed for " + r.file_name + ": " + e.getMessage());
-				rm.updateSyncStatus(sd, r.id, 0, r.row_count, e.getMessage());
-				return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+				rm.updateSyncStatus(sd, r.id, 0, r.row_count, message(e));
+				return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 			}
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
@@ -227,11 +227,11 @@ public class InterfaceResources extends Application {
 			Object a = new InterfaceResourceManager().available(sd, oId, interfaceId, resource);
 			return Response.ok(new GsonBuilder().disableHtmlEscaping().create().toJson(a)).build();
 		} catch (IllegalArgumentException e) {
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} catch (Exception e) {
 			// Reaching the other system can fail for reasons the user can act on
 			log.info("Interface resources could not be listed: " + e.getMessage());
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} finally {
 			SDDataSource.closeConnection(conn, sd);
 		}
@@ -253,7 +253,7 @@ public class InterfaceResources extends Application {
 			int newId = new InterfaceResourceManager().save(sd, oId, r);
 			return Response.ok("{\"id\":" + newId + "}").build();
 		} catch (IllegalArgumentException e) {
-			return Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
+			return Response.status(Status.BAD_REQUEST).entity(message(e)).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 			return Response.serverError().build();
@@ -265,5 +265,12 @@ public class InterfaceResources extends Application {
 	private ResourceBundle getLocalisation(Connection sd, HttpServletRequest request) throws Exception {
 		Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
 		return ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
+	}
+
+	/*
+	 * Some exceptions carry no message, give the type instead so the reply is never empty
+	 */
+	private static String message(Exception e) {
+		return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 	}
 }
