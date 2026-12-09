@@ -244,7 +244,8 @@ public class InterfaceResourceManager {
 			} catch(Exception e) {
 				log.log(Level.WARNING, "Interface resource sync failed for " + r.file_name + ": " + e.getMessage());
 				try {
-					updateSyncStatus(sd, r.id, 0, r.row_count, e.getMessage());
+					updateSyncStatus(sd, r.id, 0, r.row_count,
+							e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
 				} catch(Exception ex) {
 					log.log(Level.SEVERE, ex.getMessage(), ex);
 				}
