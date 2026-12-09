@@ -23,6 +23,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
@@ -59,20 +60,22 @@ public class SharePointLists extends Application {
 
 	public SharePointLists() {
 		ArrayList<String> auth = new ArrayList<>();
+		auth.add(Authorise.ANALYST);		// Analysts set up notifications that write to a list
 		auth.add(Authorise.ADMIN);
 		adminAuth = new Authorise(auth, null);
 	}
 
 	@GET
 	@Produces(MediaType.APPLICATION_JSON)
-	public Response getLists(@Context HttpServletRequest request) {
+	public Response getLists(@Context HttpServletRequest request,
+			@QueryParam("interface") int interfaceId) {
 
 		String conn = "surveyKPI-SharePointLists-get";
 		Connection sd = SDDataSource.getConnection(conn);
 		adminAuth.isAuthorised(sd, request, request.getRemoteUser());
 
 		try {
-			SharePointConnection sp = getConnection(sd, request);
+			SharePointConnection sp = getConnection(sd, request, interfaceId);
 			if(sp == null) {
 				return notSetUp();
 			}
@@ -94,14 +97,15 @@ public class SharePointLists extends Application {
 	@Path("/{listTitle}/fields")
 	@Produces(MediaType.APPLICATION_JSON)
 	public Response getListFields(@Context HttpServletRequest request,
-			@PathParam("listTitle") String listTitle) {
+			@PathParam("listTitle") String listTitle,
+			@QueryParam("interface") int interfaceId) {
 
 		String conn = "surveyKPI-SharePointLists-fields";
 		Connection sd = SDDataSource.getConnection(conn);
 		adminAuth.isAuthorised(sd, request, request.getRemoteUser());
 
 		try {
-			SharePointConnection sp = getConnection(sd, request);
+			SharePointConnection sp = getConnection(sd, request, interfaceId);
 			if(sp == null) {
 				return notSetUp();
 			}
@@ -115,9 +119,9 @@ public class SharePointLists extends Application {
 		}
 	}
 
-	private SharePointConnection getConnection(Connection sd, HttpServletRequest request) throws Exception {
+	private SharePointConnection getConnection(Connection sd, HttpServletRequest request, int interfaceId) throws Exception {
 		int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());
-		return new InterfaceManager().getSharePoint(sd, oId);
+		return new InterfaceManager().getSharePoint(sd, oId, interfaceId);
 	}
 
 	private Response notSetUp() {

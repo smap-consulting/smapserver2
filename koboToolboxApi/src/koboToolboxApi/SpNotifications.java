@@ -36,6 +36,7 @@ import org.smap.sdal.Utilities.AuthorisationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.SDDataSource;
+import org.smap.sdal.managers.InterfaceNotifyManager;
 import org.smap.sdal.managers.NotificationManager;
 import org.smap.sdal.model.Notification;
 import org.smap.sdal.model.NotifyDetails;
@@ -104,7 +105,7 @@ public class SpNotifications extends Application {
 
 			ArrayList<SpNotification> result = new ArrayList<>();
 			for (Notification n : all) {
-				if ("sharepoint_list".equals(n.target)) {
+				if (InterfaceNotifyManager.isSharePoint(n.target, n.notifyDetails)) {
 					result.add(toSpNotification(sd, n));
 				}
 			}
@@ -156,7 +157,7 @@ public class SpNotifications extends Application {
 			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
 			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 
-			Notification n = toNotification(sd, spn);
+			Notification n = toNotification(sd, spn, request.getRemoteUser(), null);
 			NotificationManager nm = new NotificationManager(localisation);
 			int newId = nm.addNotification(sd, pstmt, request.getRemoteUser(), n, tz);
 
@@ -164,6 +165,8 @@ public class SpNotifications extends Application {
 			return Response.status(Response.Status.CREATED)
 					.entity(gson.toJson(spn)).build();
 
+		} catch (IllegalArgumentException e) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).build();
 		} catch (AuthorisationException e) {
 			return Response.status(Response.Status.FORBIDDEN).entity("Not authorised").build();
 		} catch (Exception e) {
@@ -208,12 +211,18 @@ public class SpNotifications extends Application {
 			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
 			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 
-			Notification n = toNotification(sd, spn);
+			NotifyDetails existing = getOwnNotification(sd, id, request.getRemoteUser());
+			if (existing == null) {
+				return Response.status(Response.Status.NOT_FOUND).entity("Notification not found").build();
+			}
+			Notification n = toNotification(sd, spn, request.getRemoteUser(), existing);
 			NotificationManager nm = new NotificationManager(localisation);
 			nm.updateNotification(sd, pstmt, request.getRemoteUser(), n, tz);
 
 			return Response.ok().build();
 
+		} catch (IllegalArgumentException e) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).build();
 		} catch (AuthorisationException e) {
 			return Response.status(Response.Status.FORBIDDEN).entity("Not authorised").build();
 		} catch (Exception e) {
@@ -243,21 +252,24 @@ public class SpNotifications extends Application {
 			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
 			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 
-			int sId = 0;
-			String sql = "select s_id from forward where id = ? and target = 'sharepoint_list'";
-			pstmt = sd.prepareStatement(sql);
-			pstmt.setInt(1, id);
-			ResultSet rs = pstmt.executeQuery();
-			if (!rs.next()) {
+			if (getOwnNotification(sd, id, request.getRemoteUser()) == null) {
 				return Response.status(Response.Status.NOT_FOUND).entity("Notification not found").build();
 			}
-			sId = rs.getInt("s_id");
+			int sId = 0;
+			pstmt = sd.prepareStatement("select s_id from forward where id = ?");
+			pstmt.setInt(1, id);
+			ResultSet rs = pstmt.executeQuery();
+			if (rs.next()) {
+				sId = rs.getInt("s_id");
+			}
 
 			NotificationManager nm = new NotificationManager(localisation);
 			nm.deleteNotification(sd, request.getRemoteUser(), id, sId);
 
 			return Response.ok().build();
 
+		} catch (IllegalArgumentException e) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).build();
 		} catch (AuthorisationException e) {
 			return Response.status(Response.Status.FORBIDDEN).entity("Not authorised").build();
 		} catch (Exception e) {
@@ -282,31 +294,60 @@ public class SpNotifications extends Application {
 		spn.survey_name = n.s_name;
 		spn.survey_ident = GeneralUtilityMethods.getSurveyIdent(sd, n.s_id);
 		if (n.notifyDetails != null) {
-			spn.sp_list_title = n.notifyDetails.sp_list_title;
-			spn.sp_operation = n.notifyDetails.sp_operation;
-			spn.sp_match_column = n.notifyDetails.sp_match_column;
-			spn.sp_match_field = n.notifyDetails.sp_match_field;
-			spn.column_map = n.notifyDetails.sp_column_map;
+			spn.sp_list_title = n.notifyDetails.if_resource;
+			spn.sp_operation = n.notifyDetails.if_operation;
+			spn.sp_match_column = n.notifyDetails.if_match_external;
+			spn.sp_match_field = n.notifyDetails.if_match_question;
+			spn.column_map = InterfaceNotifyManager.getSharePointColumns(n.notifyDetails);
 		}
 		return spn;
 	}
 
-	private Notification toNotification(Connection sd, SpNotification spn) throws SQLException {
+	/*
+	 * The details of a SharePoint notification in the caller's organisation, null if there is none
+	 */
+	private NotifyDetails getOwnNotification(Connection sd, int id, String user) throws SQLException {
+		String sql = "select f.target, f.notify_details from forward f "
+				+ "join project p on p.id = coalesce(f.p_id, (select s.p_id from survey s where s.s_id = f.s_id)) "
+				+ "join users u on u.o_id = p.o_id "
+				+ "where f.id = ? and u.ident = ?";
+		PreparedStatement pstmt = null;
+		try {
+			pstmt = sd.prepareStatement(sql);
+			pstmt.setInt(1, id);
+			pstmt.setString(2, user);
+			ResultSet rs = pstmt.executeQuery();
+			if (rs.next()) {
+				NotifyDetails nd = gson.fromJson(rs.getString("notify_details"), NotifyDetails.class);
+				if (InterfaceNotifyManager.isSharePoint(rs.getString("target"), nd)) {
+					return nd;
+				}
+			}
+		} finally {
+			try { if (pstmt != null) pstmt.close(); } catch (SQLException ignored) {}
+		}
+		return null;
+	}
+
+	/*
+	 * existing holds the stored details when updating, so the interface does not change
+	 */
+	private Notification toNotification(Connection sd, SpNotification spn, String user,
+			NotifyDetails existing) throws SQLException {
 		Notification n = new Notification();
 		n.id = spn.id;
 		n.name = spn.name;
 		n.enabled = spn.enabled;
 		n.trigger = "submission";
-		n.target = "sharepoint_list";
+		n.target = InterfaceNotifyManager.TARGET;
 		n.s_id = GeneralUtilityMethods.getSurveyId(sd, spn.survey_ident);
 		n.p_id = GeneralUtilityMethods.getProjectIdFromSurveyIdent(sd, spn.survey_ident);
 
 		NotifyDetails nd = new NotifyDetails();
-		nd.sp_list_title = spn.sp_list_title;
-		nd.sp_operation = (spn.sp_operation != null) ? spn.sp_operation : "insert";
-		nd.sp_match_column = spn.sp_match_column;
-		nd.sp_match_field = spn.sp_match_field;
-		nd.sp_column_map = spn.column_map;
+		int interfaceId = (existing != null && existing.interface_id > 0) ? existing.interface_id
+				: new InterfaceNotifyManager().defaultSharePoint(sd, GeneralUtilityMethods.getOrganisationId(sd, user));
+		InterfaceNotifyManager.setSharePoint(nd, interfaceId, spn.sp_list_title, spn.sp_operation,
+				spn.sp_match_column, spn.sp_match_field, spn.column_map);
 		n.notifyDetails = nd;
 
 		return n;

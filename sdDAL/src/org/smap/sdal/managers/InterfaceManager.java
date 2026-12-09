@@ -72,7 +72,7 @@ public class InterfaceManager {
 		// WFP Inter-Agency CFM through the WFP API Gateway.  country is the ISO3 code used by the
 		// mapping endpoints, country_id the WFP id used for the location hierarchy
 		CONFIG_KEYS.put(Interface.TYPE_WFP, Arrays.asList("env", "country", "country_id", "agency",
-				"api_base", "token_url", "client_id", "scope"));
+				"api_base", "token_url", "client_id", "scope", "event_url"));
 		SECRET_KEYS.put(Interface.TYPE_WFP, Arrays.asList("client_secret"));
 	}
 
@@ -128,7 +128,7 @@ public class InterfaceManager {
 
 	/*
 	 * The organisation's interface of a type, with its secrets.  Null if there is none
-	 * Until resources name the interface they come from there is at most one of each type
+	 * Used for DHIS2, of which an organisation has at most one
 	 */
 	public Interface getByType(Connection sd, int oId, String type) throws SQLException {
 		String sql = "select " + COLS + " from interface where o_id = ? and type = ? order by id limit 1";
@@ -145,10 +145,17 @@ public class InterfaceManager {
 	}
 
 	/*
-	 * The SharePoint connection of an organisation, null if it has none or it is switched off
+	 * A SharePoint connection of an organisation, null if there is none or it is switched off
+	 * interfaceId 0 for the default one
 	 */
-	public SharePointConnection getSharePoint(Connection sd, int oId) throws SQLException {
-		Interface i = getByType(sd, oId, Interface.TYPE_SHAREPOINT);
+	public SharePointConnection getSharePoint(Connection sd, int oId, int interfaceId) throws SQLException {
+		if(interfaceId <= 0) {
+			interfaceId = new InterfaceNotifyManager().defaultSharePoint(sd, oId);
+		}
+		Interface i = get(sd, oId, interfaceId);
+		if(i != null && !Interface.TYPE_SHAREPOINT.equals(i.type)) {
+			i = null;
+		}
 		if(i == null || !i.enabled || empty(i.getConfig("url"))) {
 			return null;
 		}
@@ -185,8 +192,9 @@ public class InterfaceManager {
 		if(nameTaken(sd, oId, in.name, in.id)) {
 			throw new IllegalArgumentException("Another interface already has this name");
 		}
-		if(existing == null && getByType(sd, oId, in.type) != null) {
-			throw new IllegalArgumentException("This organisation already has an interface of this type");
+		// DHIS2 metadata and export mappings are kept per organisation, so one DHIS2 server each
+		if(existing == null && Interface.TYPE_DHIS2.equals(in.type) && getByType(sd, oId, in.type) != null) {
+			throw new IllegalArgumentException("This organisation already has a DHIS2 interface");
 		}
 
 		HashMap<String, String> config = keep(in.config, CONFIG_KEYS.get(in.type));
@@ -317,44 +325,23 @@ public class InterfaceManager {
 	 * True if anything refers to this interface, so its name cannot change and it cannot be deleted
 	 */
 	public boolean inUse(Connection sd, Interface i) throws SQLException {
-		String notificationTarget = null;
-		boolean exports = false;
-		if(Interface.TYPE_SHAREPOINT.equals(i.type)) {
-			notificationTarget = "sharepoint_list";
-		} else if(Interface.TYPE_DHIS2.equals(i.type)) {
-			notificationTarget = "dhis2";
-			exports = true;
-		}
-
-		StringBuilder sql = new StringBuilder("select exists (select 1 from interface_resource where interface_id = ?)");
-		if(exports) {
-			sql.append(" or exists (select 1 from dhis2_export where o_id = ?)");
-		}
-		if(notificationTarget != null) {
-			sql.append(" or exists (select 1 from forward f "
-				+ "left outer join survey s on s.s_id = f.s_id "
-				+ "left outer join project p on p.id = coalesce(f.p_id, s.p_id) "
-				+ "where f.target = ? and p.o_id = ?)");
-		}
-
+		String sql = "select exists (select 1 from interface_resource where interface_id = ?) "
+				+ "or exists (select 1 from dhis2_export where interface_id = ?) "
+				+ "or exists (select 1 from forward where target = 'interface' "
+				+ "and notify_details ~ ('\"interface_id\":\\s*' || ? || '[,}]'))";
 		PreparedStatement pstmt = null;
 		try {
-			pstmt = sd.prepareStatement(sql.toString());
-			int idx = 1;
-			pstmt.setInt(idx++, i.id);
-			if(exports) {
-				pstmt.setInt(idx++, i.o_id);
-			}
-			if(notificationTarget != null) {
-				pstmt.setString(idx++, notificationTarget);
-				pstmt.setInt(idx++, i.o_id);
-			}
+			pstmt = sd.prepareStatement(sql);
+			pstmt.setInt(1, i.id);
+			pstmt.setInt(2, i.id);
+			pstmt.setString(3, String.valueOf(i.id));
 			ResultSet rs = pstmt.executeQuery();
 			return rs.next() && rs.getBoolean(1);
 		} finally {
 			if(pstmt != null) {try{pstmt.close();} catch(SQLException e) {}}
 		}
 	}
+
 
 	/*
 	 * Names and types of every interface, by organisation.  Used to recognise a cached resource
@@ -402,9 +389,11 @@ public class InterfaceManager {
 			config.put("base_url", url);
 		} else if(Interface.TYPE_WFP.equals(type)) {
 			checkUrl(config.get("token_url") == null ? null : config.get("token_url").trim());
-			String base = config.get("api_base");
-			if(!empty(base)) {
-				checkUrl(base.trim());
+			for(String k : new String[] {"api_base", "event_url"}) {
+				if(!empty(config.get(k))) {
+					checkUrl(config.get(k).trim());
+					config.put(k, config.get(k).trim());
+				}
 			}
 			String env = config.get("env");
 			if(!"dev".equals(env) && !"qa".equals(env) && !"prod".equals(env)) {

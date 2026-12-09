@@ -1431,3 +1431,53 @@ BEGIN
 			ON CONFLICT DO NOTHING;
 	END IF;
 END $$;
+
+-- A record sent to, or received from, an interface.  For the WFP Gateway the external id is the
+-- case_number and last_sent the values in the last event, so an update sends only what changed
+CREATE SEQUENCE IF NOT EXISTS interface_link_seq START 1;
+ALTER SEQUENCE interface_link_seq OWNER TO ws;
+
+CREATE TABLE IF NOT EXISTS interface_link (
+	id integer DEFAULT nextval('interface_link_seq') NOT NULL PRIMARY KEY,
+	interface_id integer REFERENCES interface(id) ON DELETE CASCADE,
+	thread text NOT NULL,
+	external_id text,
+	last_sent jsonb,
+	last_event_id text,
+	created TIMESTAMP WITH TIME ZONE DEFAULT now(),
+	updated TIMESTAMP WITH TIME ZONE DEFAULT now()
+	);
+CREATE UNIQUE INDEX IF NOT EXISTS interface_link_thread_idx ON interface_link(interface_id, thread);
+CREATE INDEX IF NOT EXISTS interface_link_external_idx ON interface_link(interface_id, external_id);
+ALTER TABLE interface_link OWNER TO ws;
+
+-- SharePoint list notifications become interface notifications on the organisation's
+-- "sharepointlist" interface, with the column map as an outbound field map
+UPDATE forward f SET target = 'interface',
+	notify_details = ((f.notify_details::jsonb
+			- 'sp_list_title' - 'sp_operation' - 'sp_match_column' - 'sp_match_field' - 'sp_column_map')
+		|| jsonb_build_object(
+			'interface_id', i.id,
+			'if_type', 'sharepoint',
+			'if_resource', f.notify_details::jsonb->>'sp_list_title',
+			'if_operation', coalesce(f.notify_details::jsonb->>'sp_operation', 'insert'),
+			'if_match_external', f.notify_details::jsonb->>'sp_match_column',
+			'if_match_question', f.notify_details::jsonb->>'sp_match_field',
+			'if_map', coalesce((SELECT jsonb_agg(jsonb_build_object(
+						'question', m->>'smap_field', 'external', m->>'sp_column', 'direction', 'out'))
+					FROM jsonb_array_elements(CASE
+						WHEN jsonb_typeof(f.notify_details::jsonb->'sp_column_map') = 'array'
+						THEN f.notify_details::jsonb->'sp_column_map' ELSE '[]'::jsonb END) m), '[]'::jsonb)
+		))::text
+	FROM interface i
+	WHERE f.target = 'sharepoint_list'
+	AND i.type = 'sharepoint'
+	AND i.name = 'sharepointlist'
+	AND i.o_id = (SELECT p.o_id FROM project p
+			WHERE p.id = coalesce(f.p_id, (SELECT s.p_id FROM survey s WHERE s.s_id = f.s_id)));
+
+-- A DHIS2 export names the interface it sends to, so an organisation can have several
+ALTER TABLE dhis2_export ADD COLUMN IF NOT EXISTS interface_id integer REFERENCES interface(id) ON DELETE SET NULL;
+UPDATE dhis2_export e SET interface_id = (SELECT i.id FROM interface i
+		WHERE i.o_id = e.o_id AND i.type = 'dhis2' ORDER BY (i.name = 'dhis2') DESC, i.id LIMIT 1)
+	WHERE e.interface_id IS NULL;

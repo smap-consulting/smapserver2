@@ -60,11 +60,50 @@ public class Interfaces extends Application {
 	private static Logger log = Logger.getLogger(Interfaces.class.getName());
 
 	Authorise adminAuth;
+	Authorise notifyAuth;
 
 	public Interfaces() {
 		ArrayList<String> auth = new ArrayList<>();
 		auth.add(Authorise.ADMIN);
 		adminAuth = new Authorise(auth, null);
+
+		ArrayList<String> nAuth = new ArrayList<>();
+		nAuth.add(Authorise.ANALYST);
+		nAuth.add(Authorise.ADMIN);
+		notifyAuth = new Authorise(nAuth, null);
+	}
+
+	/*
+	 * Names and types only, for choosing an interface when setting up a notification
+	 * Analysts set up notifications, so this is open to them and carries no settings
+	 */
+	@GET
+	@Path("/summary")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response summary(@Context HttpServletRequest request) {
+
+		String conn = "surveyKPI-Interfaces-summary";
+		Connection sd = SDDataSource.getConnection(conn);
+		notifyAuth.isAuthorised(sd, request, request.getRemoteUser());
+
+		try {
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());
+			ArrayList<HashMap<String, Object>> out = new ArrayList<>();
+			for(Interface i : new InterfaceManager().list(sd, oId)) {
+				HashMap<String, Object> item = new HashMap<>();
+				item.put("id", i.id);
+				item.put("name", i.name);
+				item.put("type", i.type);
+				item.put("enabled", i.enabled);
+				out.add(item);
+			}
+			return Response.ok(new GsonBuilder().disableHtmlEscaping().create().toJson(out)).build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+			return Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(conn, sd);
+		}
 	}
 
 	@GET

@@ -49,7 +49,10 @@ public class SubmissionMessage {
 	public ArrayList<String> extraFileNames; // Display names for extra files
 	public ArrayList<String> extraAttachmentUrls; // URL fragments for saved copies of extra files
 
-	// SharePoint list target
+	// Interface target
+	public NotifyDetails interface_details;
+
+	// SharePoint list target, only in messages queued before notifications used interfaces
 	public String sp_list_title;
 	public String sp_operation;
 	public String sp_match_column;

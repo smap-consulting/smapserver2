@@ -113,6 +113,83 @@ public class WfpGatewayManager {
 	}
 
 	// -------------------------------------------------------------------------
+	// Events
+	// -------------------------------------------------------------------------
+
+	/*
+	 * The channel of an agency in this interface's environment and country
+	 */
+	public static String channel(Interface i, String agency) throws Exception {
+		return "wfp.cfm-ia." + nvl(i.getConfig("env"), "dev") + "." + required(i, "country").toLowerCase()
+				+ "." + agency.trim().toLowerCase();
+	}
+
+	/*
+	 * The events endpoint.  A setting can override it, the guide's endpoint has moved before
+	 */
+	public static String eventUrl(Interface i) {
+		String url = i.getConfig("event_url");
+		if(url != null && !url.trim().isEmpty()) {
+			return url.trim();
+		}
+		String env = nvl(i.getConfig("env"), "dev");
+		String host = "prod".equals(env) ? "api.wfp.org" : "api-" + env + ".wfp.org";
+		return "https://" + host + "/event-gateway/1.1.0/event";
+	}
+
+	/*
+	 * Push an event to the target agency's channel
+	 * Retried after 2, 4 and 8 seconds on a server or network error, as the guide recommends.  A
+	 * rejected token is renewed once.  A bad request is not retried, sending it again cannot help
+	 */
+	public void sendEvent(Interface i, String channel, JsonObject event) throws Exception {
+		String body = event.toString();
+		long[] waits = {0, 2000, 4000, 8000};
+		boolean renewed = false;
+		Exception last = null;
+
+		for(int attempt = 0; attempt < waits.length; attempt++) {
+			if(waits[attempt] > 0) {
+				Thread.sleep(waits[attempt]);
+			}
+			HttpResponse<String> resp;
+			try {
+				HttpRequest req = HttpRequest.newBuilder(URI.create(eventUrl(i)))
+						.timeout(Duration.ofSeconds(30))
+						.header("Authorization", "Bearer " + getToken(i))
+						.header("Content-Type", "application/json")
+						.header("Accept", "application/json")
+						.header("x-event-channel", channel)
+						.POST(HttpRequest.BodyPublishers.ofString(body))
+						.build();
+				resp = send(req);
+			} catch (Exception e) {
+				last = e;
+				if(e.getMessage() != null && e.getMessage().startsWith("Not reachable")) {
+					continue;
+				}
+				throw e;		// Settings, not something a retry can fix
+			}
+
+			int status = resp.statusCode();
+			if(status >= 200 && status < 300) {
+				return;
+			}
+			last = new Exception("WFP event: HTTP " + status + " " + shorten(resp.body()));
+			if(status == 401 && !renewed) {
+				clearToken(i.id);
+				renewed = true;
+				attempt--;		// Does not count as a retry
+				continue;
+			}
+			if(status < 500) {
+				throw last;
+			}
+		}
+		throw last;
+	}
+
+	// -------------------------------------------------------------------------
 	// HTTP
 	// -------------------------------------------------------------------------
 

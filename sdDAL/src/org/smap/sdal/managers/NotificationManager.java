@@ -156,6 +156,16 @@ public class NotificationManager {
 	/*
 	 * Refuse a filter that will not work against a bundle, for pages that save notifications themselves
 	 */
+	/*
+	 * A notification that sends records to an interface must name one of this organisation's
+	 */
+	private void checkInterface(Connection sd, String user, Notification n) throws Exception {
+		if(InterfaceNotifyManager.TARGET.equals(n.target)) {
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, user);
+			new InterfaceNotifyManager().validate(sd, oId, n.id, n.notifyDetails);
+		}
+	}
+
 	public void checkFilter(Connection sd, String groupSurveyIdent, String trigger, String filter) throws Exception {
 		if(groupSurveyIdent == null || filter == null || filter.trim().length() == 0) {
 			return;		// Not for a survey, nothing to check it against
@@ -179,6 +189,7 @@ public class NotificationManager {
 			Notification n, String tz) throws Exception {
 
 		checkFilter(sd, n, null);
+		checkInterface(sd, user, n);
 
 		String sql = "insert into forward(" +
 				" s_id, enabled, " +
@@ -265,6 +276,7 @@ public class NotificationManager {
 
 		Notification existing = getNotification(sd, n.id, tz);		// Get the current values so that changes can be logged
 		checkFilter(sd, n, existing);
+		checkInterface(sd, user, n);
 
 		String sql = null;
 		if(n.update_password) {
@@ -461,13 +473,15 @@ public class NotificationManager {
 			addChange(sb, "lm_nf_assign", getRemoteUserName(sd, o.remote_user), getRemoteUserName(sd, n.remote_user));
 			addChange(sb, "lm_nf_assign_question", od.assign_question, nd.assign_question);
 		}
-		if(isTarget(o, n, "sharepoint_list")) {
-			addChange(sb, "lm_nf_sp_list", od.sp_list_title, nd.sp_list_title);
-			addChange(sb, "lm_nf_sp_operation", od.sp_operation, nd.sp_operation);
-			addChange(sb, "lm_nf_sp_match_column", od.sp_match_column, nd.sp_match_column);
-			addChange(sb, "lm_nf_sp_match_field", od.sp_match_field, nd.sp_match_field);
+		if(isTarget(o, n, InterfaceNotifyManager.TARGET)) {
+			addChange(sb, "lm_nf_interface", String.valueOf(od.interface_id), String.valueOf(nd.interface_id));
+			addChange(sb, "lm_nf_sp_list", od.if_resource, nd.if_resource);
+			addChange(sb, "lm_nf_sp_operation", od.if_operation, nd.if_operation);
+			addChange(sb, "lm_nf_sp_match_column", od.if_match_external, nd.if_match_external);
+			addChange(sb, "lm_nf_sp_match_field", od.if_match_question, nd.if_match_question);
+			addChange(sb, "lm_nf_if_agency", od.if_target_agency, nd.if_target_agency);
 			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
-			addChange(sb, "lm_nf_sp_columns", gson.toJson(od.sp_column_map), gson.toJson(nd.sp_column_map));
+			addChange(sb, "lm_nf_if_map", gson.toJson(od.if_map), gson.toJson(nd.if_map));
 		}
 
 		return sb.length() == 0 ? localisation.getString("lm_nf_no_changes") : sb.toString();
@@ -779,7 +793,7 @@ public class NotificationManager {
 			types.add("webhook");
 			types.add("escalate");
 			types.add("reference");
-			types.add("sharepoint_list");
+			types.add(InterfaceNotifyManager.TARGET);
 			types.add("dhis2");
 		}
 
@@ -1225,11 +1239,9 @@ public class NotificationManager {
 							nd.msgChannel,
 							nd.ts
 							);
-					subMsg.sp_list_title = nd.sp_list_title;
-					subMsg.sp_operation = nd.sp_operation;
-					subMsg.sp_match_column = nd.sp_match_column;
-					subMsg.sp_match_field = nd.sp_match_field;
-					subMsg.sp_column_map = nd.sp_column_map;
+					if(InterfaceNotifyManager.TARGET.equals(target)) {
+						subMsg.interface_details = nd;
+					}
 					subMsg.notificationId = nId;
 
 					mm.createMessage(sd, oId, NotificationManager.TOPIC_SUBMISSION, "", gson.toJson(subMsg));
@@ -2114,41 +2126,30 @@ public class NotificationManager {
 						
 						log.log(Level.SEVERE, "Messaging has not been set up");
 					}
-				} else if(msg.target.equals("sharepoint_list")) {
+				} else if(msg.target.equals(InterfaceNotifyManager.TARGET)
+						|| msg.target.equals(InterfaceNotifyManager.LEGACY_SHAREPOINT_TARGET)) {
 
 					try {
-						int spOrgId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, surveyId);
-						org.smap.sdal.model.SharePointConnection spConn =
-								new InterfaceManager().getSharePoint(sd, spOrgId);
-						if(spConn == null) {
-							throw new Exception("SharePoint has not been set up");
+						InterfaceNotifyManager inm = new InterfaceNotifyManager();
+						int ifOrgId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, surveyId);
+						NotifyDetails ifd = msg.interface_details;
+						if(msg.target.equals(InterfaceNotifyManager.LEGACY_SHAREPOINT_TARGET)) {
+							// Queued before SharePoint notifications named their interface
+							ifd = new NotifyDetails();
+							InterfaceNotifyManager.setSharePoint(ifd, inm.defaultSharePoint(sd, ifOrgId),
+									msg.sp_list_title, msg.sp_operation, msg.sp_match_column,
+									msg.sp_match_field, msg.sp_column_map);
 						}
-
-						Map<String, Object> fields = new java.util.LinkedHashMap<>();
-						if(msg.sp_column_map != null) {
-							for(org.smap.sdal.model.SharePointColumnMap cm : msg.sp_column_map) {
-								ArrayList<String> values = GeneralUtilityMethods.getResponseForQuestion(
-										sd, cResults, surveyId, cm.smap_field, msg.instanceId);
-								fields.put(cm.sp_column, values.size() > 0 ? values.get(0) : "");
-							}
+						if(ifd == null) {
+							throw new Exception("The notification has no interface details");
 						}
-
-						if("update".equals(msg.sp_operation) && msg.sp_match_field != null) {
-							ArrayList<String> matchValues = GeneralUtilityMethods.getResponseForQuestion(
-									sd, cResults, surveyId, msg.sp_match_field, msg.instanceId);
-							String matchValue = matchValues.size() > 0 ? matchValues.get(0) : "";
-							SharePointManager.updateListItem(spConn, msg.sp_list_title,
-									msg.sp_match_column, matchValue, fields);
-						} else {
-							String submitterIdent = getSubmitterIdent(sd, cResults, surveyId, msg.instanceId);
-							SharePointManager.postListItem(spConn, msg.sp_list_title, fields, submitterIdent);
-						}
-
-						notify_details = "SharePoint: wrote to list '" + msg.sp_list_title + "'";
+						String submitterIdent = getSubmitterIdent(sd, cResults, surveyId, msg.instanceId);
+						notify_details = inm.send(sd, cResults, ifOrgId, surveyId, msg.instanceId,
+								submitterIdent, ifd);
 
 					} catch(Exception e) {
 						status = "error";
-						error_details = e.getMessage();
+						error_details = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 						log.log(Level.SEVERE, e.getMessage(), e);
 					}
 

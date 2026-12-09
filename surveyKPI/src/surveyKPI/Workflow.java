@@ -50,6 +50,7 @@ import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.managers.LogManager;
+import org.smap.sdal.managers.InterfaceNotifyManager;
 import org.smap.sdal.managers.NotificationManager;
 import org.smap.sdal.managers.TaskManager;
 import org.smap.sdal.managers.WorkflowManager;
@@ -104,7 +105,8 @@ public class Workflow extends Application {
 		// case
 		public String caseSurveyIdent;
 		public String caseSurveyName;
-		// sharepoint_list
+		// sharepoint_list, stored as a notification to a SharePoint interface
+		public int    interfaceId;
 		public String spListTitle;
 		public String spOperation;
 		public String spMatchColumn;
@@ -380,6 +382,7 @@ public class Workflow extends Application {
 				n.projectId     = rs.getInt("p_id");
 				// Extract relevant notify_details fields
 				String ndJson = rs.getString("notify_details");
+				n.target = InterfaceNotifyManager.workflowTarget(n.target, ndJson);
 				if (ndJson != null) {
 					NotifyDetails nd = gson.fromJson(ndJson, NotifyDetails.class);
 					if (nd != null) {
@@ -399,11 +402,12 @@ public class Workflow extends Application {
 							n.caseSurveyIdent = nd.survey_case;
 							n.caseSurveyName  = rs.getString("case_survey_name");
 						} else if ("sharepoint_list".equals(n.target)) {
-							n.spListTitle   = nd.sp_list_title;
-							n.spOperation   = nd.sp_operation;
-							n.spMatchColumn = nd.sp_match_column;
-							n.spMatchField  = nd.sp_match_field;
-							n.spColumnMap   = nd.sp_column_map;
+							n.interfaceId   = nd.interface_id;
+							n.spListTitle   = nd.if_resource;
+							n.spOperation   = nd.if_operation;
+							n.spMatchColumn = nd.if_match_external;
+							n.spMatchField  = nd.if_match_question;
+							n.spColumnMap   = InterfaceNotifyManager.getSharePointColumns(nd);
 						}
 					}
 				}
@@ -514,11 +518,17 @@ public class Workflow extends Application {
 				} else if ("escalate".equals(target) || "reference".equals(target)) {
 					if (n.caseSurveyIdent != null) nd.survey_case = n.caseSurveyIdent;
 				} else if ("sharepoint_list".equals(target)) {
-					if (n.spListTitle   != null) nd.sp_list_title   = n.spListTitle;
-					if (n.spOperation   != null) nd.sp_operation    = n.spOperation;
-					if (n.spMatchColumn != null) nd.sp_match_column = n.spMatchColumn;
-					if (n.spMatchField  != null) nd.sp_match_field  = n.spMatchField;
-					if (n.spColumnMap   != null) nd.sp_column_map   = n.spColumnMap;
+					int oId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+					InterfaceNotifyManager inm = new InterfaceNotifyManager();
+					int ifId = n.interfaceId > 0 ? n.interfaceId
+							: (nd.interface_id > 0 ? nd.interface_id : inm.defaultSharePoint(sd, oId));
+					InterfaceNotifyManager.setSharePoint(nd, ifId,
+							n.spListTitle   != null ? n.spListTitle   : nd.if_resource,
+							n.spOperation   != null ? n.spOperation   : nd.if_operation,
+							n.spMatchColumn != null ? n.spMatchColumn : nd.if_match_external,
+							n.spMatchField  != null ? n.spMatchField  : nd.if_match_question,
+							n.spColumnMap   != null ? n.spColumnMap   : InterfaceNotifyManager.getSharePointColumns(nd));
+					inm.validate(sd, oId, n.id, nd);
 				}
 
 				// Get the stored notification so that the detail of the change can be logged
@@ -664,11 +674,14 @@ public class Workflow extends Application {
 			} else if ("escalate".equals(target) || "reference".equals(target)) {
 				nd.survey_case = n.caseSurveyIdent;
 			} else if ("sharepoint_list".equals(target)) {
-				nd.sp_list_title   = n.spListTitle;
-				nd.sp_operation    = n.spOperation;
-				nd.sp_match_column = n.spMatchColumn;
-				nd.sp_match_field  = n.spMatchField;
-				nd.sp_column_map   = n.spColumnMap;
+				// Stored as a notification to a SharePoint interface
+				int oId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+				InterfaceNotifyManager inm = new InterfaceNotifyManager();
+				InterfaceNotifyManager.setSharePoint(nd,
+						n.interfaceId > 0 ? n.interfaceId : inm.defaultSharePoint(sd, oId),
+						n.spListTitle, n.spOperation, n.spMatchColumn, n.spMatchField, n.spColumnMap);
+				inm.validate(sd, oId, 0, nd);
+				target = InterfaceNotifyManager.TARGET;
 			}
 
 			new NotificationManager(localisation).checkFilter(sd, n.bundle ? bundleIdent

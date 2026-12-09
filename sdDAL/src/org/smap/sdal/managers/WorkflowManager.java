@@ -202,7 +202,9 @@ public class WorkflowManager {
 				int     fId              = rs.getInt("id");
 				String  fName            = rs.getString("name");
 				String  trigger          = rs.getString("trigger");
-				String  target           = rs.getString("target");
+				// A SharePoint interface notification is shown as its own type of step
+				String  target           = InterfaceNotifyManager.workflowTarget(
+						rs.getString("target"), rs.getString("notify_details"));
 				boolean enabled          = rs.getBoolean("enabled");
 				boolean isBundle         = rs.getBoolean("bundle");
 				int     sId              = rs.getInt("s_id");

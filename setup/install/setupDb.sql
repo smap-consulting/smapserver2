@@ -2715,3 +2715,27 @@ CREATE TABLE interface_resource (
 CREATE UNIQUE INDEX interface_resource_name_idx ON interface_resource(interface_id, smap_name);
 CREATE INDEX interface_resource_org_idx ON interface_resource(o_id);
 ALTER TABLE interface_resource OWNER TO ws;
+
+-- A record sent to, or received from, an interface.  For the WFP Gateway the external id is the
+-- case_number and last_sent the values in the last event, so an update sends only what changed
+DROP SEQUENCE IF EXISTS interface_link_seq CASCADE;
+CREATE SEQUENCE interface_link_seq START 1;
+ALTER SEQUENCE interface_link_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS interface_link CASCADE;
+CREATE TABLE interface_link (
+	id integer DEFAULT nextval('interface_link_seq') NOT NULL PRIMARY KEY,
+	interface_id integer REFERENCES interface(id) ON DELETE CASCADE,
+	thread text NOT NULL,
+	external_id text,
+	last_sent jsonb,
+	last_event_id text,
+	created TIMESTAMP WITH TIME ZONE DEFAULT now(),
+	updated TIMESTAMP WITH TIME ZONE DEFAULT now()
+	);
+CREATE UNIQUE INDEX interface_link_thread_idx ON interface_link(interface_id, thread);
+CREATE INDEX interface_link_external_idx ON interface_link(interface_id, external_id);
+ALTER TABLE interface_link OWNER TO ws;
+
+-- The DHIS2 interface an export sends to
+ALTER TABLE dhis2_export ADD COLUMN IF NOT EXISTS interface_id integer REFERENCES interface(id) ON DELETE SET NULL;
