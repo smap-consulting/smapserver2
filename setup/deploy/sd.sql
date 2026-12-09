@@ -1379,3 +1379,55 @@ BEGIN
 					WHERE f.target = 'sharepoint_list' AND p.o_id = o.id));
 	END IF;
 END $$;
+
+-- Version 27.01 Interface resources
+-- Reference data read from an interface and cached as an organisation level CSV.  Replaces
+-- sharepoint_list_map and dhis2_map.  A form refers to one as "{interface name}_{smap_name}".
+-- resource says what to read: a SharePoint list title, a DHIS2 resource type, a WFP endpoint.
+-- params holds the rest, for example the DHIS2 option set or the path to a list in a response.
+-- Copied once, as for interface, keeping csv_table_id so the cached data and names carry over.
+DO $$
+BEGIN
+	IF NOT EXISTS (SELECT 1 FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = 'interface_resource') THEN
+
+		CREATE SEQUENCE IF NOT EXISTS interface_resource_seq START 1;
+		ALTER SEQUENCE interface_resource_seq OWNER TO ws;
+
+		CREATE TABLE interface_resource (
+			id integer DEFAULT nextval('interface_resource_seq') NOT NULL PRIMARY KEY,
+			o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+			interface_id integer REFERENCES interface(id) ON DELETE CASCADE,
+			smap_name text NOT NULL,
+			resource text,
+			params jsonb,
+			refresh_minutes integer DEFAULT 1440,
+			last_sync TIMESTAMP WITH TIME ZONE,
+			last_sync_result text,
+			row_count integer,
+			csv_table_id integer REFERENCES csvtable(id) ON DELETE SET NULL,
+			enabled boolean DEFAULT true
+			);
+		CREATE UNIQUE INDEX interface_resource_name_idx ON interface_resource(interface_id, smap_name);
+		CREATE INDEX interface_resource_org_idx ON interface_resource(o_id);
+		ALTER TABLE interface_resource OWNER TO ws;
+
+		INSERT INTO interface_resource (o_id, interface_id, smap_name, resource, params,
+				refresh_minutes, last_sync, csv_table_id, enabled)
+		SELECT m.o_id, i.id, m.smap_name, m.list_title, '{}'::jsonb,
+				coalesce(m.refresh_minutes, 60), m.last_sync, m.csv_table_id, m.enabled
+			FROM sharepoint_list_map m
+			JOIN interface i ON i.o_id = m.o_id AND i.name = 'sharepointlist'
+			ON CONFLICT DO NOTHING;
+
+		INSERT INTO interface_resource (o_id, interface_id, smap_name, resource, params,
+				refresh_minutes, last_sync, last_sync_result, row_count, csv_table_id, enabled)
+		SELECT m.o_id, i.id, m.smap_name, m.resource_type,
+				jsonb_strip_nulls(jsonb_build_object('dhis2_ref', m.dhis2_ref, 'ou_filter', m.ou_filter)),
+				coalesce(m.refresh_minutes, 1440), m.last_sync, m.last_sync_result, m.row_count,
+				m.csv_table_id, m.enabled
+			FROM dhis2_map m
+			JOIN interface i ON i.o_id = m.o_id AND i.name = 'dhis2'
+			ON CONFLICT DO NOTHING;
+	END IF;
+END $$;

@@ -5616,7 +5616,7 @@ public class GeneralUtilityMethods {
 										tz, null, null, applyReferenceCap);
 								choices = stm.getChoices(ovalue, languageItems, wfFilters);
 
-							} else if(OrgCachedResource.isCached(filename)) {
+							} else if(OrgCachedResource.isCached(sd, oId, filename)) {
 								// Cached reference data, stored at org level without a .csv suffix
 								CsvTableManager csvMgr = new CsvTableManager(sd, localisation);
 								choices = csvMgr.getChoices(oId, 0, OrgCachedResource.baseName(filename),

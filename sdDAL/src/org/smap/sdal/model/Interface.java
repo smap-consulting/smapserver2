@@ -13,6 +13,7 @@ public class Interface {
 
 	public static final String TYPE_SHAREPOINT = "sharepoint";
 	public static final String TYPE_DHIS2 = "dhis2";
+	public static final String TYPE_WFP = "wfp_gateway";
 
 	public int id;
 	public int o_id;

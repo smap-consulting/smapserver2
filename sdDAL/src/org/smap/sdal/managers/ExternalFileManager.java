@@ -158,29 +158,9 @@ public class ExternalFileManager {
 			File f = new File(filePath);
 			boolean needsRegen = !f.exists();
 			if(!needsRegen) {
-				String smapName = OrgCachedResource.withoutPrefix(fileName);
-
-				// Each source keeps its own mapping table, but the question asked of it is the same
-				String sql;
-				if(OrgCachedResource.TYPE_DHIS2.equals(OrgCachedResource.getType(fileName))) {
-					sql = "select last_sync from dhis2_map where o_id = ? and smap_name = ?";
-				} else {
-					sql = "select last_sync from sharepoint_list_map where o_id = ? and smap_name = ?";
-				}
-				PreparedStatement pstmt = null;
-				try {
-					pstmt = sd.prepareStatement(sql);
-					pstmt.setInt(1, oId);
-					pstmt.setString(2, smapName);
-					ResultSet rs = pstmt.executeQuery();
-					if(rs.next()) {
-						Timestamp lastSync = rs.getTimestamp(1);
-						if(lastSync != null && lastSync.getTime() > f.lastModified()) {
-							needsRegen = true;
-						}
-					}
-				} finally {
-					if(pstmt != null) try { pstmt.close(); } catch(Exception e) {}
+				Timestamp lastSync = new InterfaceResourceManager().getLastSync(sd, oId, fileName);
+				if(lastSync != null && lastSync.getTime() > f.lastModified()) {
+					needsRegen = true;
 				}
 			}
 			if(needsRegen) {

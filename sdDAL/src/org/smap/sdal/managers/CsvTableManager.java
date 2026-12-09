@@ -99,8 +99,8 @@ public class CsvTableManager {
 	 * Organisation cached resources are registered without the .csv suffix, so a lookup by the
 	 * suffixed name would miss the real entry.  Applied everywhere csvtable is searched by name
 	 */
-	private static String forLookup(String fileName) {
-		return OrgCachedResource.isCached(fileName) ? OrgCachedResource.baseName(fileName) : fileName;
+	private String forLookup(int oId, String fileName) {
+		return OrgCachedResource.isCached(sd, oId, fileName) ? OrgCachedResource.baseName(fileName) : fileName;
 	}
 	
 	/*
@@ -121,7 +121,7 @@ public class CsvTableManager {
 		 * populate.  Any lookup against it then failed on a table that was never created.
 		 * Normalising here fixes every caller at once
 		 */
-		if(OrgCachedResource.isCached(fileName)) {
+		if(OrgCachedResource.isCached(sd, oId, fileName)) {
 			fileName = OrgCachedResource.baseName(fileName);
 		}
 
@@ -375,7 +375,7 @@ public class CsvTableManager {
 			ArrayList<String> matches,
 			ArrayList<KeyValueSimp> wfFilters) throws SQLException, ApplicationException {
 		
-		fileName = forLookup(fileName);
+		fileName = forLookup(oId, fileName);
 		ArrayList<Option> choices = null;
 		
 		PreparedStatement pstmtGetCsvTable = null;	
@@ -416,7 +416,7 @@ public class CsvTableManager {
 	public ArrayList<HashMap<String, String>> lookup(int oId, int sId, String fileName, String key_column, 
 			String key_value, String expression, String tz, String selection, ArrayList<String> arguments) throws SQLException, ApplicationException {
 		
-		fileName = forLookup(fileName);
+		fileName = forLookup(oId, fileName);
 		ArrayList<HashMap<String, String>> records = null;
 		
 		PreparedStatement pstmtGetCsvTable = null;	
@@ -457,7 +457,7 @@ public class CsvTableManager {
 			ArrayList<String> arguments,
 			SqlFrag expressionFrag) throws SQLException, ApplicationException {
 		
-		fileName = forLookup(fileName);
+		fileName = forLookup(oId, fileName);
 		ArrayList<SelectChoice> choices = null;
 
 		PreparedStatement pstmtGetCsvTable = null;	

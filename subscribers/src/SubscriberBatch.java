@@ -43,8 +43,7 @@ import org.smap.sdal.managers.NotificationManager;
 import org.smap.sdal.managers.RecordEventManager;
 import org.smap.sdal.managers.ServerManager;
 import org.smap.sdal.managers.Dhis2ExportManager;
-import org.smap.sdal.managers.Dhis2MapManager;
-import org.smap.sdal.managers.SharePointListMapManager;
+import org.smap.sdal.managers.InterfaceResourceManager;
 import org.smap.sdal.managers.SurveyManager;
 import org.smap.sdal.managers.TaskManager;
 import org.smap.sdal.managers.TimeZoneManager;
@@ -403,8 +402,7 @@ public class SubscriberBatch {
 				applyCaseManagementReminders(dbc.sd, dbc.results, basePath, serverName);
 				applyPeriodicNotifications(dbc.sd, dbc.results, basePath, serverName);
 				applyServerCalculateNotifications(dbc.sd, dbc.results, basePath, serverName);
-				syncSharePointLists(dbc.sd, localisation);
-				syncDhis2Resources(dbc.sd, localisation);
+				syncInterfaceResources(dbc.sd, localisation);
 
 				// Dispose of cases whose bundle's retention period has passed, once a day
 				if(System.currentTimeMillis() - lastRetentionRun > 24L * 3600 * 1000) {
@@ -2482,14 +2480,14 @@ public class SubscriberBatch {
 	}
 
 	/*
-	 * Sync all SharePoint list mappings whose cache has expired.
+	 * Refresh any interface reference data (SharePoint, DHIS2, WFP) whose cache has expired
+	 * Each organisation's resources are read with its own interfaces
 	 */
-	private void syncSharePointLists(Connection sd, ResourceBundle localisation) {
+	private void syncInterfaceResources(Connection sd, ResourceBundle localisation) {
 		try {
-			// Each organisation's lists are read with its own SharePoint interface
-			new SharePointListMapManager().syncDue(sd, localisation);
+			new InterfaceResourceManager().syncDue(sd, localisation);
 		} catch(Exception e) {
-			log.log(Level.SEVERE, "SharePoint list sync error: " + e.getMessage(), e);
+			log.log(Level.SEVERE, "Interface resource sync error: " + e.getMessage(), e);
 		}
 	}
 
@@ -2514,15 +2512,4 @@ public class SubscriberBatch {
 		}
 	}
 
-	/*
-	 * Refresh any DHIS2 reference data whose cache has expired
-	 * Each organisation holds its own connection, so there is nothing server wide to check first
-	 */
-	private void syncDhis2Resources(Connection sd, ResourceBundle localisation) {
-		try {
-			new Dhis2MapManager().syncDue(sd, localisation);
-		} catch(Exception e) {
-			log.log(Level.SEVERE, "DHIS2 reference data sync error: " + e.getMessage(), e);
-		}
-	}
 }

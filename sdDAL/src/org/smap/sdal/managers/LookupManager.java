@@ -208,7 +208,7 @@ public class LookupManager {
 						resultsArray.add(line);
 					}
 					
-				} else if(OrgCachedResource.isCached(fileName)) {
+				} else if(OrgCachedResource.isCached(sd, oId, fileName)) {
 					// Cached reference data, stored without a .csv suffix at org level (sId=0)
 					CsvTableManager ctm = new CsvTableManager(sd, localisation);
 					resultsArray = ctm.lookup(oId, sId, fileName, keyColumn, keyValue, expression, tz, selection.toString(), arguments);
@@ -761,7 +761,7 @@ public class LookupManager {
 							}
 						}
 					}
-				} else if(OrgCachedResource.isCached(fileName)) {
+				} else if(OrgCachedResource.isCached(sd, oId, fileName)) {
 					// Cached reference data, stored without a .csv suffix at org level (sId=0)
 					CsvTableManager ctm = new CsvTableManager(sd, localisation);
 					results = ctm.lookupChoices(oId, 0, fileName, valueColumn, labelColumns, mlLabelColumns,

@@ -2690,3 +2690,28 @@ CREATE TABLE interface (
 	);
 CREATE UNIQUE INDEX interface_name_idx ON interface(o_id, name);
 ALTER TABLE interface OWNER TO ws;
+
+-- Reference data read from an interface, cached as an organisation level CSV
+-- Referenced in a form as "{interface name}_{smap_name}"
+DROP SEQUENCE IF EXISTS interface_resource_seq CASCADE;
+CREATE SEQUENCE interface_resource_seq START 1;
+ALTER SEQUENCE interface_resource_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS interface_resource CASCADE;
+CREATE TABLE interface_resource (
+	id integer DEFAULT nextval('interface_resource_seq') NOT NULL PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	interface_id integer REFERENCES interface(id) ON DELETE CASCADE,
+	smap_name text NOT NULL,
+	resource text,							-- SharePoint list title, DHIS2 resource type, WFP endpoint
+	params jsonb,							-- Anything else the resource needs
+	refresh_minutes integer DEFAULT 1440,
+	last_sync TIMESTAMP WITH TIME ZONE,
+	last_sync_result text,
+	row_count integer,
+	csv_table_id integer REFERENCES csvtable(id) ON DELETE SET NULL,
+	enabled boolean DEFAULT true
+	);
+CREATE UNIQUE INDEX interface_resource_name_idx ON interface_resource(interface_id, smap_name);
+CREATE INDEX interface_resource_org_idx ON interface_resource(o_id);
+ALTER TABLE interface_resource OWNER TO ws;

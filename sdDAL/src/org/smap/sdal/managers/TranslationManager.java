@@ -207,14 +207,14 @@ public class TranslationManager {
 						m.fileName = m.fileName.replace("chart_self", "chart_" + surveyIdent);
 					}
 					
-					if(OrgCachedResource.isCached(m.fileName)) {
+					if(OrgCachedResource.isCached(sd, oId, m.fileName)) {
 						// The survey manifest may hold the name with or without its .csv
 						// suffix. Everything downstream - the url, the cached file path and
 						// the name published to the device - appends .csv itself, so strip
 						// it here or the file arrives as name.csv.csv and the form, which
 						// asks for name.csv, cannot find it.
 						m.fileName = OrgCachedResource.baseName(m.fileName);
-						m.type = OrgCachedResource.getType(m.fileName);
+						m.type = OrgCachedResource.getType(sd, oId, m.fileName);
 						String urlBase = forDevice ? "/resource/" : "/surveyKPI/file/";
 						m.url = urlBase + m.fileName + ".csv/organisation";
 						manifests.add(m);
@@ -281,14 +281,15 @@ public class TranslationManager {
 			Type listType = new TypeToken<ArrayList<String>>(){}.getType();
 			ArrayList<String> manifestList = new Gson().fromJson(rsManifest.getString(1), listType);
 			String surveyIdent = GeneralUtilityMethods.getSurveyIdent(sd, surveyId);
+			int oId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, surveyId);
 
 			for(String fileName : manifestList) {
 				ManifestValue m = new ManifestValue();
 				m.fileName = fileName;
 				m.sId = surveyId;
 
-				if(OrgCachedResource.isCached(fileName)) {
-					m.type = OrgCachedResource.getType(fileName);
+				if(OrgCachedResource.isCached(sd, oId, fileName)) {
+					m.type = OrgCachedResource.getType(sd, oId, fileName);
 					// strip .csv suffix if present so baseName matches the pulldata() argument
 					m.baseName = OrgCachedResource.baseName(fileName);
 				} else if(fileName.endsWith(".csv")) {
@@ -309,7 +310,6 @@ public class TranslationManager {
 				if(!used) continue;
 
 				if(m.type.equals("csv")) {
-					int oId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, surveyId);
 					UtilityMethodsEmail.getFileUrl(m, surveyIdent, m.fileName, GeneralUtilityMethods.getBasePath(request), oId, surveyId, false);
 				} else if(m.type.equals("linked")) {
 					if(m.fileName.equals("linked_self")) {

@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
+import org.smap.sdal.Utilities.OrgCachedResource;
 import org.smap.sdal.Utilities.Secrets;
 import org.smap.sdal.model.Dhis2ConnectionTest;
 import org.smap.sdal.model.Dhis2Server;
@@ -67,6 +68,12 @@ public class InterfaceManager {
 
 		CONFIG_KEYS.put(Interface.TYPE_DHIS2, Arrays.asList("base_url", "api_version"));
 		SECRET_KEYS.put(Interface.TYPE_DHIS2, Arrays.asList("api_token"));
+
+		// WFP Inter-Agency CFM through the WFP API Gateway.  country is the ISO3 code used by the
+		// mapping endpoints, country_id the WFP id used for the location hierarchy
+		CONFIG_KEYS.put(Interface.TYPE_WFP, Arrays.asList("env", "country", "country_id", "agency",
+				"api_base", "token_url", "client_id", "scope"));
+		SECRET_KEYS.put(Interface.TYPE_WFP, Arrays.asList("client_secret"));
 	}
 
 	private static final String COLS = "id, o_id, name, type, enabled, config, secrets, "
@@ -220,7 +227,10 @@ public class InterfaceManager {
 			log.info("Save interface " + in.name + " for organisation " + oId);
 			ResultSet rs = pstmt.executeQuery();
 			rs.next();
-			return rs.getInt(1);
+			int id = rs.getInt(1);
+			WfpGatewayManager.clearToken(id);
+			OrgCachedResource.invalidate();
+			return id;
 		} finally {
 			if(pstmt != null) {try{pstmt.close();} catch(SQLException e) {}}
 		}
@@ -244,6 +254,8 @@ public class InterfaceManager {
 		} finally {
 			if(pstmt != null) {try{pstmt.close();} catch(SQLException e) {}}
 		}
+		WfpGatewayManager.clearToken(id);
+		OrgCachedResource.invalidate();
 	}
 
 	/*
@@ -265,6 +277,14 @@ public class InterfaceManager {
 			summary = dhis2.summarise(t);
 			ok = t.reachable && t.authenticated;
 			result.put("dhis2", t);
+		} else if(Interface.TYPE_WFP.equals(i.type)) {
+			try {
+				summary = new WfpGatewayManager().test(i);
+				ok = true;
+			} catch (Exception e) {
+				summary = e.getMessage();
+				ok = false;
+			}
 		} else {
 			try {
 				List<String> lists = SharePointManager.getAvailableLists(SharePointConnection.fromInterface(i));
@@ -297,41 +317,62 @@ public class InterfaceManager {
 	 * True if anything refers to this interface, so its name cannot change and it cannot be deleted
 	 */
 	public boolean inUse(Connection sd, Interface i) throws SQLException {
-		String notificationTarget;
-		String[] tables;
+		String notificationTarget = null;
+		boolean exports = false;
 		if(Interface.TYPE_SHAREPOINT.equals(i.type)) {
 			notificationTarget = "sharepoint_list";
-			tables = new String[] {"sharepoint_list_map"};
 		} else if(Interface.TYPE_DHIS2.equals(i.type)) {
 			notificationTarget = "dhis2";
-			tables = new String[] {"dhis2_map", "dhis2_export"};
-		} else {
-			return false;
+			exports = true;
 		}
 
-		StringBuilder sql = new StringBuilder("select ");
-		for(String t : tables) {
-			sql.append("exists (select 1 from ").append(t).append(" where o_id = ?) or ");
+		StringBuilder sql = new StringBuilder("select exists (select 1 from interface_resource where interface_id = ?)");
+		if(exports) {
+			sql.append(" or exists (select 1 from dhis2_export where o_id = ?)");
 		}
-		sql.append("exists (select 1 from forward f "
+		if(notificationTarget != null) {
+			sql.append(" or exists (select 1 from forward f "
 				+ "left outer join survey s on s.s_id = f.s_id "
 				+ "left outer join project p on p.id = coalesce(f.p_id, s.p_id) "
 				+ "where f.target = ? and p.o_id = ?)");
+		}
 
 		PreparedStatement pstmt = null;
 		try {
 			pstmt = sd.prepareStatement(sql.toString());
 			int idx = 1;
-			for(int k = 0; k < tables.length; k++) {
+			pstmt.setInt(idx++, i.id);
+			if(exports) {
 				pstmt.setInt(idx++, i.o_id);
 			}
-			pstmt.setString(idx++, notificationTarget);
-			pstmt.setInt(idx++, i.o_id);
+			if(notificationTarget != null) {
+				pstmt.setString(idx++, notificationTarget);
+				pstmt.setInt(idx++, i.o_id);
+			}
 			ResultSet rs = pstmt.executeQuery();
 			return rs.next() && rs.getBoolean(1);
 		} finally {
 			if(pstmt != null) {try{pstmt.close();} catch(SQLException e) {}}
 		}
+	}
+
+	/*
+	 * Names and types of every interface, by organisation.  Used to recognise a cached resource
+	 * from its file name
+	 */
+	public HashMap<Integer, HashMap<String, String>> getAllNames(Connection sd) throws SQLException {
+		HashMap<Integer, HashMap<String, String>> names = new HashMap<>();
+		PreparedStatement pstmt = null;
+		try {
+			pstmt = sd.prepareStatement("select o_id, name, type from interface");
+			ResultSet rs = pstmt.executeQuery();
+			while(rs.next()) {
+				names.computeIfAbsent(rs.getInt(1), k -> new HashMap<>()).put(rs.getString(2), rs.getString(3));
+			}
+		} finally {
+			if(pstmt != null) {try{pstmt.close();} catch(SQLException e) {}}
+		}
+		return names;
 	}
 
 	/*
@@ -359,6 +400,24 @@ public class InterfaceManager {
 			String url = normaliseDhis2Url(config.get("base_url"));
 			checkUrl(url);
 			config.put("base_url", url);
+		} else if(Interface.TYPE_WFP.equals(type)) {
+			checkUrl(config.get("token_url") == null ? null : config.get("token_url").trim());
+			String base = config.get("api_base");
+			if(!empty(base)) {
+				checkUrl(base.trim());
+			}
+			String env = config.get("env");
+			if(!"dev".equals(env) && !"qa".equals(env) && !"prod".equals(env)) {
+				throw new IllegalArgumentException("The environment must be dev, qa or prod");
+			}
+			if(empty(config.get("country"))) {
+				throw new IllegalArgumentException("The country is required");
+			}
+			for(String k : new String[] {"country", "agency"}) {
+				if(config.get(k) != null) {
+					config.put(k, config.get(k).trim().toLowerCase());
+				}
+			}
 		} else if(Interface.TYPE_SHAREPOINT.equals(type)) {
 			String url = config.get("url") == null ? null : config.get("url").trim();
 			checkUrl(url);
