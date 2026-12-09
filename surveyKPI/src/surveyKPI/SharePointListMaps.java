@@ -37,9 +37,9 @@ import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.SDDataSource;
-import org.smap.sdal.managers.ServerManager;
+import org.smap.sdal.managers.InterfaceManager;
 import org.smap.sdal.managers.SharePointListMapManager;
-import org.smap.sdal.model.ServerData;
+import org.smap.sdal.model.SharePointConnection;
 import org.smap.sdal.model.SharePointListMap;
 
 import com.google.gson.Gson;
@@ -215,8 +215,11 @@ public class SharePointListMaps extends Application {
 				return Response.status(Status.NOT_FOUND).entity("Mapping not found").build();
 			}
 
-			ServerData serverData = new ServerManager().getServer(sd, localisation);
-			int count = new SharePointListMapManager().syncOne(sd, target, serverData, localisation);
+			SharePointConnection sp = new InterfaceManager().getSharePoint(sd, oId);
+			if (sp == null) {
+				return Response.status(Status.BAD_REQUEST).entity("SharePoint has not been set up").build();
+			}
+			int count = new SharePointListMapManager().syncOne(sd, target, sp, localisation);
 			return Response.ok("{\"count\":" + count + "}").type(MediaType.APPLICATION_JSON).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);

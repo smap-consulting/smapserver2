@@ -1315,3 +1315,67 @@ CREATE TABLE IF NOT EXISTS person_index_job (
 	finished_at TIMESTAMP WITH TIME ZONE
 	);
 ALTER TABLE person_index_job OWNER TO ws;
+
+-- Version 27.01 Interfaces
+-- A named connection to another system, owned by an organisation.  The type says which system:
+-- sharepoint, dhis2 (and later wfp_gateway).  Replaces the server level SharePoint settings and
+-- dhis2_server, so an organisation can hold several and one tenant never uses another's.
+-- config holds settings that may be shown, secrets holds passwords, tokens and keys, which are
+-- never sent to the browser.  The name is fixed once anything refers to it.
+--
+-- Created and filled in one step so the copy is made only once: a connection deleted later is
+-- not brought back by the next deploy.  The old columns and table are left for one release.
+DO $$
+BEGIN
+	IF NOT EXISTS (SELECT 1 FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = 'interface') THEN
+
+		CREATE SEQUENCE IF NOT EXISTS interface_seq START 1;
+		ALTER SEQUENCE interface_seq OWNER TO ws;
+
+		CREATE TABLE interface (
+			id integer DEFAULT nextval('interface_seq') NOT NULL PRIMARY KEY,
+			o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+			name text NOT NULL,
+			type text NOT NULL,
+			enabled boolean DEFAULT true,
+			config jsonb,
+			secrets jsonb,
+			last_tested TIMESTAMP WITH TIME ZONE,
+			last_test_result text
+			);
+		CREATE UNIQUE INDEX interface_name_idx ON interface(o_id, name);
+		ALTER TABLE interface OWNER TO ws;
+
+		-- DHIS2: one connection per organisation, named so that dhis2_ resources keep their names
+		INSERT INTO interface (o_id, name, type, enabled, config, secrets, last_tested, last_test_result)
+		SELECT o_id, 'dhis2', 'dhis2', enabled,
+				jsonb_strip_nulls(jsonb_build_object('base_url', base_url, 'api_version', api_version)),
+				jsonb_strip_nulls(jsonb_build_object('api_token', api_token)),
+				last_tested, last_test_result
+			FROM dhis2_server
+			WHERE o_id IS NOT NULL;
+
+		-- SharePoint: the server's connection copied to each organisation that uses it,
+		-- named so that sharepointlist_ resources keep their names
+		INSERT INTO interface (o_id, name, type, enabled, config, secrets)
+		SELECT o.id, 'sharepointlist', 'sharepoint', true,
+				jsonb_strip_nulls(jsonb_build_object(
+					'url', s.sharepoint_url,
+					'auth_type', coalesce(s.sharepoint_auth_type, 's2s'),
+					'client_id', s.sharepoint_client_id,
+					'realm', s.sharepoint_realm,
+					'domain', s.sharepoint_domain,
+					'username', s.sharepoint_username)),
+				jsonb_strip_nulls(jsonb_build_object(
+					'cert_pem', s.sharepoint_cert_pem,
+					'password', s.sharepoint_password))
+			FROM organisation o, (SELECT * FROM server LIMIT 1) s
+			WHERE coalesce(s.sharepoint_url, '') <> ''
+			AND (EXISTS (SELECT 1 FROM sharepoint_list_map m WHERE m.o_id = o.id)
+				OR EXISTS (SELECT 1 FROM forward f
+					LEFT OUTER JOIN survey sv ON sv.s_id = f.s_id
+					LEFT OUTER JOIN project p ON p.id = coalesce(f.p_id, sv.p_id)
+					WHERE f.target = 'sharepoint_list' AND p.o_id = o.id));
+	END IF;
+END $$;

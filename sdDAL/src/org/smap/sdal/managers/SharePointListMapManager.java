@@ -23,7 +23,7 @@ import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.OrgCachedResource;
 import org.smap.sdal.model.CsvHeader;
-import org.smap.sdal.model.ServerData;
+import org.smap.sdal.model.SharePointConnection;
 import org.smap.sdal.model.SharePointListMap;
 
 import com.google.gson.Gson;
@@ -39,6 +39,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
@@ -227,7 +228,7 @@ public class SharePointListMapManager {
 	 * Sync all enabled mappings whose cache has expired.
 	 * Safe to call repeatedly from the background batch job.
 	 */
-	public void syncDue(Connection sd, ServerData serverData, ResourceBundle localisation) {
+	public void syncDue(Connection sd, ResourceBundle localisation) {
 		String sql = "select id, o_id, smap_name, list_title, refresh_minutes, "
 				+ "coalesce(csv_table_id, 0) as csv_table_id "
 				+ "from sharepoint_list_map "
@@ -235,6 +236,8 @@ public class SharePointListMapManager {
 				+ "and (last_sync is null "
 				+ "  or last_sync < now() - (refresh_minutes || ' minutes')::interval)";
 		PreparedStatement pstmt = null;
+		HashMap<Integer, SharePointConnection> connections = new HashMap<>();
+		InterfaceManager im = new InterfaceManager();
 		try {
 			pstmt = sd.prepareStatement(sql);
 			ResultSet rs = pstmt.executeQuery();
@@ -246,8 +249,16 @@ public class SharePointListMapManager {
 				m.list_title      = rs.getString("list_title");
 				m.refresh_minutes = rs.getInt("refresh_minutes");
 				m.csv_table_id    = rs.getInt("csv_table_id");
+				// Each organisation has its own SharePoint, skip those with none
+				if(!connections.containsKey(m.o_id)) {
+					connections.put(m.o_id, im.getSharePoint(sd, m.o_id));
+				}
+				SharePointConnection conn = connections.get(m.o_id);
+				if(conn == null) {
+					continue;
+				}
 				try {
-					syncOne(sd, m, serverData, localisation);
+					syncOne(sd, m, conn, localisation);
 				} catch(Exception e) {
 					log.log(Level.SEVERE, "SharePoint sync failed for list '" + m.list_title + "': " + e.getMessage(), e);
 				}
@@ -263,11 +274,11 @@ public class SharePointListMapManager {
 	 * Sync a single mapping immediately (also used by the sync-now endpoint).
 	 */
 	public int syncOne(Connection sd, SharePointListMap m,
-			ServerData serverData, ResourceBundle localisation) throws Exception {
+			SharePointConnection conn, ResourceBundle localisation) throws Exception {
 
 		log.info("SharePoint sync: fetching list '" + m.list_title + "' for org " + m.o_id);
 
-		List<Map<String, String>> rows = SharePointManager.getListItems(serverData, m.list_title, MAX_ROWS);
+		List<Map<String, String>> rows = SharePointManager.getListItems(conn, m.list_title, MAX_ROWS);
 
 		String fileName = FILENAME_PREFIX + m.smap_name;
 

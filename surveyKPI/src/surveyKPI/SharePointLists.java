@@ -22,6 +22,7 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
@@ -31,17 +32,17 @@ import jakarta.ws.rs.core.Response;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.SDDataSource;
-import org.smap.sdal.managers.ServerManager;
+import org.smap.sdal.managers.InterfaceManager;
 import org.smap.sdal.managers.SharePointManager;
-import org.smap.sdal.model.ServerData;
+import org.smap.sdal.model.SharePointConnection;
+import org.smap.sdal.model.SharePointField;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.ResourceBundle;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -71,11 +72,11 @@ public class SharePointLists extends Application {
 		adminAuth.isAuthorised(sd, request, request.getRemoteUser());
 
 		try {
-			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
-			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
-
-			ServerData serverData = new ServerManager().getServer(sd, localisation);
-			List<String> titles = SharePointManager.getAvailableLists(serverData);
+			SharePointConnection sp = getConnection(sd, request);
+			if(sp == null) {
+				return notSetUp();
+			}
+			List<String> titles = SharePointManager.getAvailableLists(sp);
 			return Response.ok(new Gson().toJson(titles)).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
@@ -83,5 +84,43 @@ public class SharePointLists extends Application {
 		} finally {
 			SDDataSource.closeConnection(conn, sd);
 		}
+	}
+
+	/*
+	 * The non-hidden fields of a list
+	 * Used to populate the column-name dropdowns in the notification and resource editors
+	 */
+	@GET
+	@Path("/{listTitle}/fields")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response getListFields(@Context HttpServletRequest request,
+			@PathParam("listTitle") String listTitle) {
+
+		String conn = "surveyKPI-SharePointLists-fields";
+		Connection sd = SDDataSource.getConnection(conn);
+		adminAuth.isAuthorised(sd, request, request.getRemoteUser());
+
+		try {
+			SharePointConnection sp = getConnection(sd, request);
+			if(sp == null) {
+				return notSetUp();
+			}
+			List<SharePointField> fields = SharePointManager.getListFields(sp, listTitle);
+			return Response.ok(new GsonBuilder().disableHtmlEscaping().create().toJson(fields)).build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+			return Response.serverError().entity(e.getMessage()).build();
+		} finally {
+			SDDataSource.closeConnection(conn, sd);
+		}
+	}
+
+	private SharePointConnection getConnection(Connection sd, HttpServletRequest request) throws Exception {
+		int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());
+		return new InterfaceManager().getSharePoint(sd, oId);
+	}
+
+	private Response notSetUp() {
+		return Response.status(Response.Status.BAD_REQUEST).entity("SharePoint has not been set up").build();
 	}
 }

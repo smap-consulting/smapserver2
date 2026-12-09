@@ -2669,3 +2669,24 @@ CREATE TABLE IF NOT EXISTS person_index_job (
 	finished_at TIMESTAMP WITH TIME ZONE
 	);
 ALTER TABLE person_index_job OWNER TO ws;
+
+-- Interfaces: named connections to other systems (sharepoint, dhis2), held per organisation
+-- config may be shown, secrets are never sent to the browser
+DROP SEQUENCE IF EXISTS interface_seq CASCADE;
+CREATE SEQUENCE interface_seq START 1;
+ALTER SEQUENCE interface_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS interface CASCADE;
+CREATE TABLE interface (
+	id integer DEFAULT nextval('interface_seq') NOT NULL PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text NOT NULL,						-- Fixed once anything refers to it
+	type text NOT NULL,						-- sharepoint | dhis2
+	enabled boolean DEFAULT true,
+	config jsonb,
+	secrets jsonb,
+	last_tested TIMESTAMP WITH TIME ZONE,
+	last_test_result text
+	);
+CREATE UNIQUE INDEX interface_name_idx ON interface(o_id, name);
+ALTER TABLE interface OWNER TO ws;

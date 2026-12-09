@@ -2486,12 +2486,8 @@ public class SubscriberBatch {
 	 */
 	private void syncSharePointLists(Connection sd, ResourceBundle localisation) {
 		try {
-			ServerManager serverManager = new ServerManager();
-			org.smap.sdal.model.ServerData serverData = serverManager.getServer(sd, localisation);
-			if(serverData.sharepoint_url == null || serverData.sharepoint_url.isEmpty()) {
-				return;  // SharePoint not configured
-			}
-			new SharePointListMapManager().syncDue(sd, serverData, localisation);
+			// Each organisation's lists are read with its own SharePoint interface
+			new SharePointListMapManager().syncDue(sd, localisation);
 		} catch(Exception e) {
 			log.log(Level.SEVERE, "SharePoint list sync error: " + e.getMessage(), e);
 		}

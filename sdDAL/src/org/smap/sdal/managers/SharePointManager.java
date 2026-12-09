@@ -31,7 +31,7 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
-import org.smap.sdal.model.ServerData;
+import org.smap.sdal.model.SharePointConnection;
 import org.smap.sdal.model.SharePointField;
 
 import java.io.BufferedReader;
@@ -61,16 +61,28 @@ import java.util.regex.Pattern;
 /*
  * Manages communication with SharePoint via the SharePoint REST API.
  *
- * Supported authentication modes (sharepoint_auth_type):
+ * Supported authentication modes (auth_type of the sharepoint interface):
  *   "s2s"  — S2S high-trust app-only. A signed RS256 JWT is sent as Bearer token.
- *             Requires sharepoint_client_id, sharepoint_realm, sharepoint_cert_pem.
+ *             Requires client_id, realm, cert_pem.
  *   "ntlm" — Windows NTLM/Negotiate. Java's built-in HttpURLConnection NTLM support
  *             is activated via java.net.Authenticator.
- *             Requires sharepoint_username, sharepoint_password, sharepoint_domain.
+ *             Requires username, password, domain.
  */
 public class SharePointManager {
 
 	private static Logger log = Logger.getLogger(SharePointManager.class.getName());
+
+	/*
+	 * How a request authenticates: a bearer token (S2S) or an authenticator for NTLM
+	 */
+	private static class Auth {
+		final String bearer;
+		final java.net.Authenticator ntlm;
+		Auth(String bearer, java.net.Authenticator ntlm) {
+			this.bearer = bearer;
+			this.ntlm = ntlm;
+		}
+	}
 
 	// SharePoint's well-known app principal ID
 	private static final String SP_PRINCIPAL = "00000003-0000-0ff1-ce00-000000000000";
@@ -141,12 +153,12 @@ public class SharePointManager {
 	 * Build and return a high-trust app-only access token (signed JWT).
 	 * The returned string is used directly as a Bearer token.
 	 */
-	public static String getAccessToken(ServerData sd) throws Exception {
-		RSAPrivateKey privateKey = parsePemPrivateKey(sd.sharepoint_cert_pem);
+	public static String getAccessToken(SharePointConnection sd) throws Exception {
+		RSAPrivateKey privateKey = parsePemPrivateKey(sd.cert_pem);
 
-		String host = new URL(sd.sharepoint_url).getHost();
-		String aud  = SP_PRINCIPAL + "/" + host + "@" + sd.sharepoint_realm;
-		String iss  = sd.sharepoint_client_id + "@" + sd.sharepoint_realm;
+		String host = new URL(sd.url).getHost();
+		String aud  = SP_PRINCIPAL + "/" + host + "@" + sd.realm;
+		String iss  = sd.client_id + "@" + sd.realm;
 
 		long now = System.currentTimeMillis() / 1000L;
 
@@ -175,19 +187,21 @@ public class SharePointManager {
 
 	/*
 	 * Set up authentication for an API call.
-	 * For S2S: returns a Bearer token string.
-	 * For NTLM: installs a java.net.Authenticator scoped to the SP host and returns null.
+	 * For S2S: a Bearer token.
+	 * For NTLM: an Authenticator scoped to the SP host, set on each connection.
 	 *           Java's HttpURLConnection handles the NTLM handshake automatically.
 	 */
-	private static String authenticate(ServerData sd) throws Exception {
-		if ("ntlm".equalsIgnoreCase(sd.sharepoint_auth_type)) {
-			final String spHost   = new java.net.URL(sd.sharepoint_url).getHost();
-			final String username = sd.sharepoint_username != null ? sd.sharepoint_username : "";
-			final String password = sd.sharepoint_password != null ? sd.sharepoint_password : "";
-			final String domain   = sd.sharepoint_domain   != null ? sd.sharepoint_domain   : "";
+	private static Auth authenticate(SharePointConnection sd) throws Exception {
+		if ("ntlm".equalsIgnoreCase(sd.auth_type)) {
+			final String spHost   = new java.net.URL(sd.url).getHost();
+			final String username = sd.username != null ? sd.username : "";
+			final String password = sd.password != null ? sd.password : "";
+			final String domain   = sd.domain   != null ? sd.domain   : "";
 			// Prefix domain to username if provided (NTLM format: domain\\user)
 			final String fullUser = domain.isEmpty() ? username : domain + "\\" + username;
-			java.net.Authenticator.setDefault(new java.net.Authenticator() {
+			// Set on each connection, not as the default.  Organisations each have their own
+			// SharePoint, and a default would be shared by every request on the server
+			return new Auth(null, new java.net.Authenticator() {
 				@Override
 				protected java.net.PasswordAuthentication getPasswordAuthentication() {
 					// Only respond to the configured SharePoint host
@@ -197,18 +211,17 @@ public class SharePointManager {
 					return null;
 				}
 			});
-			return null;  // NTLM — no Bearer token
 		}
-		return getAccessToken(sd);  // S2S — return JWT
+		return new Auth(getAccessToken(sd), null);  // S2S: bearer JWT
 	}
 
 	/*
 	 * Return the titles of all non-hidden SharePoint lists.
 	 * Used to populate the list-title dropdown on the resources page.
 	 */
-	public static List<String> getAvailableLists(ServerData sd) throws Exception {
-		String token = authenticate(sd);
-		String url   = stripTrailingSlash(sd.sharepoint_url)
+	public static List<String> getAvailableLists(SharePointConnection sd) throws Exception {
+		Auth token = authenticate(sd);
+		String url   = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists?$select=Title&$filter=Hidden%20eq%20false";
 
 		List<String> titles = new ArrayList<>();
@@ -236,9 +249,9 @@ public class SharePointManager {
 	 * Return the non-hidden, non-read-only fields of a SharePoint list.
 	 * Used to populate the column-name dropdown in the notifications UI.
 	 */
-	public static List<SharePointField> getListFields(ServerData sd, String listTitle) throws Exception {
-		String token = authenticate(sd);
-		String url   = stripTrailingSlash(sd.sharepoint_url)
+	public static List<SharePointField> getListFields(SharePointConnection sd, String listTitle) throws Exception {
+		Auth token = authenticate(sd);
+		String url   = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')/fields"
 				+ "?$select=Title,InternalName"
 				+ "&$filter=Hidden%20eq%20false%20and%20ReadOnlyField%20eq%20false";
@@ -268,12 +281,12 @@ public class SharePointManager {
 	 * ValidateUpdateListItem so SharePoint item-level permissions work correctly.
 	 * Falls back silently to the service account when the ident cannot be resolved.
 	 */
-	public static void postListItem(ServerData sd, String listTitle,
+	public static void postListItem(SharePointConnection sd, String listTitle,
 			Map<String, Object> fields, String submitterIdent) throws Exception {
-		String token      = authenticate(sd);
-		String digest     = getRequestDigest(sd.sharepoint_url, token);
+		Auth token      = authenticate(sd);
+		String digest     = getRequestDigest(sd.url, token);
 		String entityType = getListEntityType(sd, listTitle, token);
-		String url        = stripTrailingSlash(sd.sharepoint_url)
+		String url        = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')/items";
 
 		Map<String, Object> body = new LinkedHashMap<>(fields);
@@ -300,13 +313,13 @@ public class SharePointManager {
 	 * Finds the row where matchColumn equals matchValue, then applies fields.
 	 * Throws if no matching row is found.
 	 */
-	public static void updateListItem(ServerData sd, String listTitle,
+	public static void updateListItem(SharePointConnection sd, String listTitle,
 			String matchColumn, String matchValue,
 			Map<String, Object> fields) throws Exception {
-		String token = authenticate(sd);
+		Auth token = authenticate(sd);
 
 		// Find the item by filter
-		String filterUrl = stripTrailingSlash(sd.sharepoint_url)
+		String filterUrl = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')/items"
 				+ "?$filter=" + URLEncoder.encode(matchColumn + " eq '" + matchValue + "'",
 						StandardCharsets.UTF_8)
@@ -324,10 +337,10 @@ public class SharePointManager {
 		}
 		int itemId = results.get(0).getAsJsonObject().get("Id").getAsInt();
 
-		String itemUrl = stripTrailingSlash(sd.sharepoint_url)
+		String itemUrl = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')/items(" + itemId + ")";
 
-		String digest     = getRequestDigest(sd.sharepoint_url, token);
+		String digest     = getRequestDigest(sd.url, token);
 		String entityType = getListEntityType(sd, listTitle, token);
 		Map<String, Object> body = new LinkedHashMap<>(fields);
 		body.put("__metadata", Map.of("type", entityType));
@@ -342,16 +355,16 @@ public class SharePointManager {
 	 * Returns a list of rows; each row is a map of column name to string value.
 	 * Used by the background sync job to populate the local CSV cache.
 	 */
-	public static List<Map<String, String>> getListItems(ServerData sd,
+	public static List<Map<String, String>> getListItems(SharePointConnection sd,
 			String listTitle, int maxRows) throws Exception {
-		String token = authenticate(sd);
+		Auth token = authenticate(sd);
 
 		// SharePoint REST does not return custom columns without an explicit $select.
 		// Fetch all non-hidden field internal names first, then build the select list.
 		List<String> fieldNames = getNonHiddenFieldNames(sd, listTitle, token);
 		String selectClause = fieldNames.isEmpty() ? "" : "&$select=" + String.join(",", fieldNames);
 
-		String url = stripTrailingSlash(sd.sharepoint_url)
+		String url = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')/items"
 				+ "?$top=" + maxRows + selectClause;
 
@@ -385,9 +398,9 @@ public class SharePointManager {
 	// Returns InternalNames of all non-hidden, scalar fields.
 	// Lookup, User, and Taxonomy types are excluded because SharePoint requires
 	// $expand for them in $select, and they return objects that the sync skips anyway.
-	private static List<String> getNonHiddenFieldNames(ServerData sd, String listTitle,
-			String token) throws Exception {
-		String url = stripTrailingSlash(sd.sharepoint_url)
+	private static List<String> getNonHiddenFieldNames(SharePointConnection sd, String listTitle,
+			Auth token) throws Exception {
+		String url = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')/fields"
 				+ "?$select=InternalName"
 				+ "&$filter=Hidden%20eq%20false"
@@ -418,9 +431,9 @@ public class SharePointManager {
 		return names;
 	}
 
-	private static String getListEntityType(ServerData sd, String listTitle,
-			String token) throws Exception {
-		String url = stripTrailingSlash(sd.sharepoint_url)
+	private static String getListEntityType(SharePointConnection sd, String listTitle,
+			Auth token) throws Exception {
+		String url = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle) + "')"
 				+ "?$select=ListItemEntityTypeFullName";
 		String body = get(url, token);
@@ -445,7 +458,7 @@ public class SharePointManager {
 		return (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(spec);
 	}
 
-	private static String get(String url, String token) throws Exception {
+	private static String get(String url, Auth token) throws Exception {
 		HttpURLConnection conn = openConnection(url, "GET", token, false);
 		int status = conn.getResponseCode();
 		String body = readResponse(conn);
@@ -455,7 +468,7 @@ public class SharePointManager {
 		return body;
 	}
 
-	private static String getRequestDigest(String baseUrl, String token) throws Exception {
+	private static String getRequestDigest(String baseUrl, Auth token) throws Exception {
 		String url = stripTrailingSlash(baseUrl) + "/_api/contextinfo";
 		HttpURLConnection conn = openConnection(url, "POST", token, true);
 		conn.setRequestProperty("Content-Length", "0");
@@ -473,7 +486,7 @@ public class SharePointManager {
 				.getAsString();
 	}
 
-	private static String postJson(String url, String token, String jsonBody,
+	private static String postJson(String url, Auth token, String jsonBody,
 			String httpMethod, String extraHeader, String digest) throws Exception {
 		HttpURLConnection conn = openConnection(url, "POST", token, true);
 		// httpMethod may be "POST" or "MERGE" (tunnelled via X-HTTP-Method)
@@ -505,12 +518,15 @@ public class SharePointManager {
 	}
 
 	private static HttpURLConnection openConnection(String url, String method,
-			String token, boolean doOutput) throws Exception {
+			Auth token, boolean doOutput) throws Exception {
 		HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
 		conn.setRequestMethod(method);
 		conn.setRequestProperty("Accept", "application/json;odata=verbose");
-		if (token != null) {
-			conn.setRequestProperty("Authorization", "Bearer " + token);
+		if (token != null && token.bearer != null) {
+			conn.setRequestProperty("Authorization", "Bearer " + token.bearer);
+		}
+		if (token != null && token.ntlm != null) {
+			conn.setAuthenticator(token.ntlm);
 		}
 		conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
 		conn.setReadTimeout(READ_TIMEOUT_MS);
@@ -559,12 +575,12 @@ public class SharePointManager {
 	 * even when an individual field fails, so the per-field HasException flag
 	 * in the response body is checked here and a failure is raised explicitly.
 	 */
-	private static void trySetItemAuthor(ServerData sd, String listTitle, int itemId,
-			String submitterIdent, String token, String digest) throws Exception {
+	private static void trySetItemAuthor(SharePointConnection sd, String listTitle, int itemId,
+			String submitterIdent, Auth token, String digest) throws Exception {
 
 		// Resolve email to a SharePoint site user; LoginName is the claims-format
 		// login (e.g. "i:0#.w|m2geo\\username") that the Author field expects.
-		String usersUrl = stripTrailingSlash(sd.sharepoint_url)
+		String usersUrl = stripTrailingSlash(sd.url)
 				+ "/_api/web/siteusers?$filter=Email%20eq%20'"
 				+ URLEncoder.encode(submitterIdent, StandardCharsets.UTF_8).replace("+", "%20")
 				+ "'&$select=Id,LoginName";
@@ -598,7 +614,7 @@ public class SharePointManager {
 		body.add("formValues", formValues);
 		body.addProperty("bNewDocumentUpdate", true);
 
-		String itemUrl = stripTrailingSlash(sd.sharepoint_url)
+		String itemUrl = stripTrailingSlash(sd.url)
 				+ "/_api/web/lists/getbytitle('" + encodeTitle(listTitle)
 				+ "')/items(" + itemId + ")/ValidateUpdateListItem()";
 

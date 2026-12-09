@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.smap.sdal.Utilities.Authorise;
+import org.smap.sdal.managers.InterfaceManager;
 import org.smap.sdal.managers.ServerManager;
+import org.smap.sdal.model.Interface;
 import org.smap.sdal.mcp.AbstractMcpTool;
 import org.smap.sdal.mcp.MCPScope;
 import org.smap.sdal.mcp.McpToolContext;
@@ -99,7 +101,8 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		configured.put("whatsapp", set(s.wa_access_token) || set(s.vonage_application_id));
 		configured.put("maps", set(s.mapbox_default) || set(s.google_key) || set(s.maptiler_key));
 		configured.put("turnstile", set(s.turnstile_site_key));
-		configured.put("sharepoint", set(s.sharepoint_url));
+		// SharePoint is now an interface held by each organisation
+		configured.put("sharepoint", new InterfaceManager().anyOfType(ctx.sd, Interface.TYPE_SHAREPOINT));
 		configured.put("customCss", set(s.css));
 
 		Map<String, Object> data = new LinkedHashMap<>();

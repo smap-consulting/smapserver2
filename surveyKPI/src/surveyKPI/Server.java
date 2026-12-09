@@ -24,9 +24,7 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
-import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
-import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
@@ -38,9 +36,7 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.managers.CssManager;
 import org.smap.sdal.managers.ServerManager;
-import org.smap.sdal.managers.SharePointManager;
 import org.smap.sdal.model.ServerData;
-import org.smap.sdal.model.SharePointField;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -177,14 +173,6 @@ public class Server extends Application {
 				+ "api_max_records = ?,"
 				+ "turnstile_site_key = ?,"
 				+ "turnstile_secret_key = ?,"
-				+ "sharepoint_url = ?,"
-				+ "sharepoint_client_id = ?,"
-				+ "sharepoint_realm = ?,"
-				+ "sharepoint_cert_pem = ?,"
-				+ "sharepoint_auth_type = ?,"
-				+ "sharepoint_username = ?,"
-				+ "sharepoint_password = ?,"
-				+ "sharepoint_domain = ?,"
 				+ "mcp_enabled = ?,"
 				+ "mcp_client_registration = ?,"
 				+ "mcp_max_rows = ?,"
@@ -203,11 +191,9 @@ public class Server extends Application {
 				+ "email_port, mapbox_default, google_key, maptiler_key, vonage_application_id,"
 				+ "vonage_webhook_secret, sms_url, max_rate, password_strength, css,"
 				+ "email_type, aws_region, sec_mgr_del, api_max_records, turnstile_site_key, turnstile_secret_key,"
-				+ "sharepoint_url, sharepoint_client_id, sharepoint_realm, sharepoint_cert_pem,"
-				+ "sharepoint_auth_type, sharepoint_username, sharepoint_password, sharepoint_domain,"
 				+ "mcp_enabled, mcp_client_registration, mcp_max_rows, mcp_token_ttl, mcp_allow_access,"
 				+ "wa_access_token, wa_app_secret, wa_verify_token, wa_api_version, self_registration, keep_audit_years)"
-				+ " values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+				+ " values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 		PreparedStatement pstmtInsert = null;
 		
 		try {
@@ -253,25 +239,17 @@ public class Server extends Application {
 			pstmt.setInt(18, data.getMaxRecords());
 			pstmt.setString(19, data.turnstile_site_key);
 			pstmt.setString(20, data.turnstile_secret_key);
-			pstmt.setString(21, data.sharepoint_url);
-			pstmt.setString(22, data.sharepoint_client_id);
-			pstmt.setString(23, data.sharepoint_realm);
-			pstmt.setString(24, data.sharepoint_cert_pem);
-			pstmt.setString(25, data.sharepoint_auth_type != null ? data.sharepoint_auth_type : "s2s");
-			pstmt.setString(26, data.sharepoint_username);
-			pstmt.setString(27, data.sharepoint_password);
-			pstmt.setString(28, data.sharepoint_domain);
-			pstmt.setBoolean(29, data.mcp_enabled);
-			pstmt.setString(30, mcpRegistration(data));
-			pstmt.setInt(31, data.mcp_max_rows);
-			pstmt.setInt(32, mcpTokenTtl(data));
-			pstmt.setBoolean(33, data.mcp_allow_access);
-			pstmt.setString(34, data.wa_access_token);
-			pstmt.setString(35, data.wa_app_secret);
-			pstmt.setString(36, data.wa_verify_token);
-			pstmt.setString(37, data.wa_api_version);
-			pstmt.setBoolean(38, data.self_registration);
-			pstmt.setInt(39, data.keep_audit_years);
+			pstmt.setBoolean(21, data.mcp_enabled);
+			pstmt.setString(22, mcpRegistration(data));
+			pstmt.setInt(23, data.mcp_max_rows);
+			pstmt.setInt(24, mcpTokenTtl(data));
+			pstmt.setBoolean(25, data.mcp_allow_access);
+			pstmt.setString(26, data.wa_access_token);
+			pstmt.setString(27, data.wa_app_secret);
+			pstmt.setString(28, data.wa_verify_token);
+			pstmt.setString(29, data.wa_api_version);
+			pstmt.setBoolean(30, data.self_registration);
+			pstmt.setInt(31, data.keep_audit_years);
 			int count = pstmt.executeUpdate();
 
 			if(count == 0) {
@@ -296,25 +274,17 @@ public class Server extends Application {
 				pstmtInsert.setInt(18, data.getMaxRecords());
 				pstmtInsert.setString(19, data.turnstile_site_key);
 				pstmtInsert.setString(20, data.turnstile_secret_key);
-				pstmtInsert.setString(21, data.sharepoint_url);
-				pstmtInsert.setString(22, data.sharepoint_client_id);
-				pstmtInsert.setString(23, data.sharepoint_realm);
-				pstmtInsert.setString(24, data.sharepoint_cert_pem);
-				pstmtInsert.setString(25, data.sharepoint_auth_type != null ? data.sharepoint_auth_type : "s2s");
-				pstmtInsert.setString(26, data.sharepoint_username);
-				pstmtInsert.setString(27, data.sharepoint_password);
-				pstmtInsert.setString(28, data.sharepoint_domain);
-				pstmtInsert.setBoolean(29, data.mcp_enabled);
-				pstmtInsert.setString(30, mcpRegistration(data));
-				pstmtInsert.setInt(31, data.mcp_max_rows);
-				pstmtInsert.setInt(32, mcpTokenTtl(data));
-				pstmtInsert.setBoolean(33, data.mcp_allow_access);
-				pstmtInsert.setString(34, data.wa_access_token);
-				pstmtInsert.setString(35, data.wa_app_secret);
-				pstmtInsert.setString(36, data.wa_verify_token);
-				pstmtInsert.setString(37, data.wa_api_version);
-				pstmtInsert.setBoolean(38, data.self_registration);
-				pstmtInsert.setInt(39, data.keep_audit_years);
+				pstmtInsert.setBoolean(21, data.mcp_enabled);
+				pstmtInsert.setString(22, mcpRegistration(data));
+				pstmtInsert.setInt(23, data.mcp_max_rows);
+				pstmtInsert.setInt(24, mcpTokenTtl(data));
+				pstmtInsert.setBoolean(25, data.mcp_allow_access);
+				pstmtInsert.setString(26, data.wa_access_token);
+				pstmtInsert.setString(27, data.wa_app_secret);
+				pstmtInsert.setString(28, data.wa_verify_token);
+				pstmtInsert.setString(29, data.wa_api_version);
+				pstmtInsert.setBoolean(30, data.self_registration);
+				pstmtInsert.setInt(31, data.keep_audit_years);
 				pstmtInsert.executeUpdate();
 			}
 			
@@ -469,76 +439,6 @@ public class Server extends Application {
 			try {if (pstmt != null) {pstmt.close();	}} catch (Exception e) {	}
 			SDDataSource.closeConnection(connectionString, sd);
 			
-		}
-
-		return response;
-	}
-
-	/*
-	 * Discover the SharePoint farm realm GUID from the server URL.
-	 * No SharePoint credentials required — safe to call before the cert is configured.
-	 */
-	@GET
-	@Path("/sharepoint/realm")
-	@Produces("application/json")
-	public Response getSharePointRealm(@Context HttpServletRequest request,
-			@QueryParam("url") String url) {
-
-		Response response = null;
-		String connectionString = "surveyKPI-getSharePointRealm";
-
-		Connection sd = SDDataSource.getConnection(connectionString);
-		aServerLevel.isAuthorised(sd, request, request.getRemoteUser());
-		SDDataSource.closeConnection(connectionString, sd);
-
-		try {
-			if(url == null || url.trim().isEmpty()) {
-				response = Response.status(Status.BAD_REQUEST).entity("url parameter required").build();
-			} else {
-				String realm = SharePointManager.getRealm(url.trim());
-				response = Response.ok("{\"realm\":\"" + realm + "\"}").build();
-			}
-		} catch (Exception e) {
-			log.warning("SharePoint realm discovery failed: " + e.getMessage());
-			response = Response.status(Status.BAD_REQUEST).entity(e.getMessage()).build();
-		}
-
-		return response;
-	}
-
-	/*
-	 * Return the non-hidden fields of a SharePoint list.
-	 * Used to populate the column-name dropdown in the notifications UI.
-	 */
-	@GET
-	@Path("/sharepoint/lists/{listTitle}/fields")
-	@Produces("application/json")
-	public Response getSharePointListFields(@Context HttpServletRequest request,
-			@PathParam("listTitle") String listTitle) {
-
-		Response response = null;
-		String connectionString = "surveyKPI-getSharePointListFields";
-
-		Connection sd = SDDataSource.getConnection(connectionString);
-		aServerLevel.isAuthorised(sd, request, request.getRemoteUser());
-
-		try {
-			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
-			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
-
-			ServerManager sm = new ServerManager();
-			ServerData serverData = sm.getServer(sd, localisation);
-
-			java.util.List<SharePointField> fields = SharePointManager.getListFields(serverData, listTitle);
-
-			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
-			response = Response.ok(gson.toJson(fields)).build();
-
-		} catch (Exception e) {
-			log.log(Level.SEVERE, "Exception", e);
-			response = Response.status(Status.INTERNAL_SERVER_ERROR).entity(e.getMessage()).build();
-		} finally {
-			SDDataSource.closeConnection(connectionString, sd);
 		}
 
 		return response;

@@ -41,7 +41,6 @@ import org.smap.sdal.model.EmailServer;
 import org.smap.sdal.model.Notification;
 import org.smap.sdal.model.NotifyDetails;
 import org.smap.sdal.model.Organisation;
-import org.smap.sdal.model.ServerData;
 import org.smap.sdal.model.PeriodicTime;
 import org.smap.sdal.model.ReportParameters;
 import org.smap.sdal.model.SendEmailResponse;
@@ -2118,8 +2117,12 @@ public class NotificationManager {
 				} else if(msg.target.equals("sharepoint_list")) {
 
 					try {
-						ServerManager serverMgr = new ServerManager();
-						ServerData serverData = serverMgr.getServer(sd, localisation);
+						int spOrgId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, surveyId);
+						org.smap.sdal.model.SharePointConnection spConn =
+								new InterfaceManager().getSharePoint(sd, spOrgId);
+						if(spConn == null) {
+							throw new Exception("SharePoint has not been set up");
+						}
 
 						Map<String, Object> fields = new java.util.LinkedHashMap<>();
 						if(msg.sp_column_map != null) {
@@ -2134,11 +2137,11 @@ public class NotificationManager {
 							ArrayList<String> matchValues = GeneralUtilityMethods.getResponseForQuestion(
 									sd, cResults, surveyId, msg.sp_match_field, msg.instanceId);
 							String matchValue = matchValues.size() > 0 ? matchValues.get(0) : "";
-							SharePointManager.updateListItem(serverData, msg.sp_list_title,
+							SharePointManager.updateListItem(spConn, msg.sp_list_title,
 									msg.sp_match_column, matchValue, fields);
 						} else {
 							String submitterIdent = getSubmitterIdent(sd, cResults, surveyId, msg.instanceId);
-							SharePointManager.postListItem(serverData, msg.sp_list_title, fields, submitterIdent);
+							SharePointManager.postListItem(spConn, msg.sp_list_title, fields, submitterIdent);
 						}
 
 						notify_details = "SharePoint: wrote to list '" + msg.sp_list_title + "'";

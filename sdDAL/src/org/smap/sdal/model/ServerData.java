@@ -33,14 +33,6 @@ public class ServerData {
 	public boolean sec_mgr_del;
 	public String turnstile_site_key;
 	public String turnstile_secret_key;
-	public String sharepoint_url;
-	public String sharepoint_client_id;
-	public String sharepoint_realm;
-	public String sharepoint_cert_pem;
-	public String sharepoint_auth_type;   // "s2s" (default) or "ntlm"
-	public String sharepoint_username;
-	public String sharepoint_password;
-	public String sharepoint_domain;
 	public boolean mcp_enabled;
 	public String mcp_client_registration;
 	public int mcp_max_rows;
@@ -84,8 +76,6 @@ public class ServerData {
 		email_password = Secrets.hide(email_password);
 		vonage_webhook_secret = Secrets.hide(vonage_webhook_secret);
 		turnstile_secret_key = Secrets.hide(turnstile_secret_key);
-		sharepoint_cert_pem = Secrets.hide(sharepoint_cert_pem);
-		sharepoint_password = Secrets.hide(sharepoint_password);
 		wa_access_token = Secrets.hide(wa_access_token);
 		wa_app_secret = Secrets.hide(wa_app_secret);
 	}
@@ -97,8 +87,6 @@ public class ServerData {
 		email_password = Secrets.keep(email_password, stored.email_password);
 		vonage_webhook_secret = Secrets.keep(vonage_webhook_secret, stored.vonage_webhook_secret);
 		turnstile_secret_key = Secrets.keep(turnstile_secret_key, stored.turnstile_secret_key);
-		sharepoint_cert_pem = Secrets.keep(sharepoint_cert_pem, stored.sharepoint_cert_pem);
-		sharepoint_password = Secrets.keep(sharepoint_password, stored.sharepoint_password);
 		wa_access_token = Secrets.keep(wa_access_token, stored.wa_access_token);
 		wa_app_secret = Secrets.keep(wa_app_secret, stored.wa_app_secret);
 	}
