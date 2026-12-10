@@ -11,4 +11,5 @@ public class PersonSuggestion {
 	public int personB;
 	public String nameB;
 	public String created;
+	public java.util.List<PersonMention> mentionsB;	// The cases the user can see the other person in
 }

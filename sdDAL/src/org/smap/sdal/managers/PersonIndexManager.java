@@ -131,6 +131,7 @@ public class PersonIndexManager {
 		boolean deleted;
 		String key;
 		boolean closed;
+		int sId;			// The form the record was submitted with, 0 if not known
 	}
 
 	/*
@@ -1041,9 +1042,18 @@ public class PersonIndexManager {
 				if(!seen.add(other)) {
 					continue;
 				}
-				String otherName = visibleName(sd, cResults, other, user, tz);
-				if(otherName == null) {
+				HashSet<Integer> otherIds = new HashSet<>();
+				otherIds.add(other);
+				ArrayList<PersonMention> otherMentions = visible(sd, cResults, loadPersons(sd, otherIds), user, tz, new int[1]);
+				if(otherMentions.isEmpty()) {
 					continue;
+				}
+				String otherName = "";
+				for(PersonMention om : otherMentions) {
+					if(om.name != null) {
+						otherName = om.name;
+						break;
+					}
 				}
 				PersonSuggestion s = new PersonSuggestion();
 				s.id = rs.getInt(1);
@@ -1052,6 +1062,7 @@ public class PersonIndexManager {
 				s.nameA = p.name;
 				s.personB = other;
 				s.nameB = otherName;
+				s.mentionsB = otherMentions;
 				s.created = rs.getString(5);
 				p.suggestions.add(s);
 			}
@@ -1071,6 +1082,27 @@ public class PersonIndexManager {
 			}
 		}
 		return p;
+	}
+
+	/*
+	 * The name of a form of the same bundle as a survey, null if it is deleted or in another bundle
+	 */
+	private String[] formName(Connection sd, int sId, String sIdent, HashMap<Integer, String[]> cache) throws SQLException {
+		if(cache.containsKey(sId)) {
+			return cache.get(sId);
+		}
+		String[] out = null;
+		try (PreparedStatement pstmt = sd.prepareStatement("select s.display_name from survey s, survey t "
+				+ "where s.s_id = ? and not s.deleted and t.ident = ? and s.group_survey_ident = t.group_survey_ident")) {
+			pstmt.setInt(1, sId);
+			pstmt.setString(2, sIdent);
+			ResultSet rs = pstmt.executeQuery();
+			if(rs.next()) {
+				out = new String[] {rs.getString(1)};
+			}
+		}
+		cache.put(sId, out);
+		return out;
 	}
 
 	/*
@@ -1440,6 +1472,7 @@ public class PersonIndexManager {
 		ArrayList<PersonMention> list = new ArrayList<>();
 		boolean superUser = GeneralUtilityMethods.isSuperUser(sd, user);
 		RoleManager rm = new RoleManager(localisation);
+		HashMap<Integer, String[]> formNames = new HashMap<>();
 
 		// Group by survey and table
 		LinkedHashMap<String, ArrayList<Mention>> groups = new LinkedHashMap<>();
@@ -1484,8 +1517,10 @@ public class PersonIndexManager {
 				pm.phone = m.phone;
 				pm.idNumber = m.idNumber;
 				pm.email = m.email;
-				pm.sId = sId;
-				pm.surveyName = surveyName;
+				// The form the record was submitted with, when it is still there, as a bundle shares one table
+				String[] own = r.sId > 0 && r.sId != sId ? formName(sd, r.sId, sIdent, formNames) : null;
+				pm.sId = own != null ? r.sId : sId;
+				pm.surveyName = own != null ? own[0] : surveyName;
 				pm.instanceid = r.instanceid;
 				pm.prikey = r.prikey;
 				pm.key = r.key;
@@ -1504,9 +1539,11 @@ public class PersonIndexManager {
 		HashMap<String, Rec> recs = new HashMap<>();
 		boolean hasKey = GeneralUtilityMethods.hasColumn(cResults, table, "_hrk");
 		boolean hasCase = GeneralUtilityMethods.hasColumn(cResults, table, "_case_closed");
+		boolean hasSurvey = GeneralUtilityMethods.hasColumn(cResults, table, "_s_id");
 		String sql = "select distinct on (_thread) _thread, instanceid, prikey, _bad, "
 				+ (hasKey ? "_hrk" : "null") + " as hrk, "
-				+ (hasCase ? "_case_closed is not null" : "false") + " as closed "
+				+ (hasCase ? "_case_closed is not null" : "false") + " as closed, "
+				+ (hasSurvey ? "_s_id" : "0") + " as s_id "
 				+ "from " + table + " where _thread = any(?) "
 				+ "order by _thread, _bad, prikey desc";
 		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
@@ -1519,6 +1556,7 @@ public class PersonIndexManager {
 				r.deleted = rs.getBoolean("_bad");
 				r.key = rs.getString("hrk");
 				r.closed = rs.getBoolean("closed");
+				r.sId = rs.getInt("s_id");
 				recs.put(rs.getString("_thread"), r);
 			}
 		}
