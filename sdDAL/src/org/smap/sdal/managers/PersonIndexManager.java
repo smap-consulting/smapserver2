@@ -131,7 +131,7 @@ public class PersonIndexManager {
 		boolean deleted;
 		String key;
 		boolean closed;
-		int sId;			// The form the record was submitted with, 0 if not known
+		int sId;			// The form the case was started with, 0 if not known
 	}
 
 	/*
@@ -1517,7 +1517,7 @@ public class PersonIndexManager {
 				pm.phone = m.phone;
 				pm.idNumber = m.idNumber;
 				pm.email = m.email;
-				// The form the record was submitted with, when it is still there, as a bundle shares one table
+				// The form the case was started with, when it is still there, as a bundle shares one table
 				String[] own = r.sId > 0 && r.sId != sId ? formName(sd, r.sId, sIdent, formNames) : null;
 				pm.sId = own != null ? r.sId : sId;
 				pm.surveyName = own != null ? own[0] : surveyName;
@@ -1543,7 +1543,7 @@ public class PersonIndexManager {
 		String sql = "select distinct on (_thread) _thread, instanceid, prikey, _bad, "
 				+ (hasKey ? "_hrk" : "null") + " as hrk, "
 				+ (hasCase ? "_case_closed is not null" : "false") + " as closed, "
-				+ (hasSurvey ? "_s_id" : "0") + " as s_id "
+				+ (hasSurvey ? "first_value(_s_id) over (partition by _thread order by prikey)" : "0") + " as s_id "
 				+ "from " + table + " where _thread = any(?) "
 				+ "order by _thread, _bad, prikey desc";
 		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
