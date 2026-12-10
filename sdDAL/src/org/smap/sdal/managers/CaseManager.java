@@ -105,7 +105,7 @@ public class CaseManager {
 				 * Note the alerts are stored in separate records in the database so
 				 * they can be used in queries to find active notification alerts
 				 */
-				sql = "select id, name, period, filter "
+				sql = "select id, name, period, filter, since, unassigned "
 						+ "from cms_alert "
 						+ "where group_survey_ident = ? "
 						+ "order by name asc";
@@ -118,7 +118,9 @@ public class CaseManager {
 					alerts.add(new CaseManagementAlert(rs.getInt("id"), 
 							groupSurveyIdent, rs.getString("name"), 
 							rs.getString("period"),
-							rs.getString("filter")));
+							rs.getString("filter"),
+							rs.getString("since"),
+							rs.getBoolean("unassigned")));
 				}
 				
 				// Create the combined settings object
@@ -170,8 +172,8 @@ public class CaseManager {
 		
 		checkAlertFilter(sd, alert);
 
-		String sql = "insert into cms_alert (group_survey_ident, name, period, filter, changed_by, changed_ts) " +
-				" values (?, ?, ?, ?, ?, now());";
+		String sql = "insert into cms_alert (group_survey_ident, name, period, filter, since, unassigned, changed_by, changed_ts) " +
+				" values (?, ?, ?, ?, ?, ?, ?, now());";
 		
 		PreparedStatement pstmt = null;
 		
@@ -182,7 +184,9 @@ public class CaseManager {
 			pstmt.setString(2, alert.name);
 			pstmt.setString(3,  alert.period);
 			pstmt.setString(4,  alert.filter);
-			pstmt.setString(5,  user);
+			pstmt.setString(5,  alert.fromActivity() ? CaseManagementAlert.SINCE_ACTIVITY : CaseManagementAlert.SINCE_START);
+			pstmt.setBoolean(6,  alert.unassigned);
+			pstmt.setString(7,  user);
 
 			log.fine("SQL: " + pstmt.toString());
 			pstmt.executeUpdate();
@@ -210,6 +214,8 @@ public class CaseManager {
 				+ "name = ?,"
 				+ "period = ?,"
 				+ "filter = ?,"
+				+ "since = ?,"
+				+ "unassigned = ?,"
 				+ "changed_by = ?,"
 				+ "changed_ts = now() "
 				+ "where id = ?"; 
@@ -224,8 +230,10 @@ public class CaseManager {
 			pstmt.setString(2, alert.name);
 			pstmt.setString(3, alert.period);
 			pstmt.setString(4, alert.filter);
-			pstmt.setString(5, user);
-			pstmt.setInt(6, alert.id);
+			pstmt.setString(5, alert.fromActivity() ? CaseManagementAlert.SINCE_ACTIVITY : CaseManagementAlert.SINCE_START);
+			pstmt.setBoolean(6, alert.unassigned);
+			pstmt.setString(7, user);
+			pstmt.setInt(8, alert.id);
 
 			log.fine("SQL: " + pstmt.toString());
 			pstmt.executeUpdate();

@@ -151,9 +151,11 @@ async function setCase(sId, settings) {
 async function ensureAlert(sId, group, alert) {
 	let cms = await getJson('/surveyKPI/cases/settings/' + sId);
 	let a = (cms.alerts || []).find(x => x.name === alert.name);
-	if (!a) {
-		const r = await post('/surveyKPI/cases/settings/alert', { alert: { id: -1, group_survey_ident: group, name: alert.name, period: alert.period, filter: alert.filter || '' } });
-		check('alert ' + alert.name + ' created', r.ok, r.ok ? '' : r.status);
+	const since = alert.since || 'start', unassigned = !!alert.unassigned;
+	if (!a || (a.since || 'start') !== since || !!a.unassigned !== unassigned) {
+		const r = await post('/surveyKPI/cases/settings/alert', { alert: { id: a ? a.id : -1, group_survey_ident: group, name: alert.name,
+			period: alert.period, filter: alert.filter || '', since, unassigned } });
+		check('alert ' + alert.name + (a ? ' updated' : ' created'), r.ok, r.ok ? '' : r.status);
 		cms = await getJson('/surveyKPI/cases/settings/' + sId);
 		a = (cms.alerts || []).find(x => x.name === alert.name);
 	}

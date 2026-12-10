@@ -1,0 +1,26 @@
+{
+	"name": "cm-alert-activity",
+	"group": "case-management",
+	"description": "Case alerts timed from the last activity and limited to unassigned cases (docs online-case-management.rst: Alerts). The alert, 1 minute with no activity and only cases nobody is assigned to, fires on an open unassigned case and not on one assigned to the user running the test. An edit in the console is activity: the alert fires on the case again a minute after it, and not before. The alert has no notifications, so nothing is sent. Keeps the survey, the alert and the two records each run adds.",
+	"kind": "cm",
+	"harness": "cm-alert-activity.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "caa",
+	"survey": {
+		"name": "CM alert activity test",
+		"questions": [
+			{ "type": "text", "name": "caa_note", "label": "Note" },
+			{ "type": "select_one caa_status", "name": "caa_status", "label": "Status" }
+		],
+		"choices": { "caa_status": ["open", "closed"] },
+		"caseSettings": { "statusQuestion": "caa_status", "finalStatus": "closed" }
+	},
+	"alert": { "name": "CM alert activity - quiet 1 minute, unassigned", "period": "1 minute", "since": "activity", "unassigned": true },
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "records" },
+		{ "part": "first", "wait": 300 },
+		{ "part": "touch" },
+		{ "part": "again", "wait": 300 }
+	]
+}

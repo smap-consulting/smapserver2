@@ -1318,3 +1318,7 @@ ALTER TABLE person_index_job OWNER TO ws;
 
 -- The survey of the linked case whose assignee was given a reference to this case, for references from case links
 alter table record_user add column if not exists via_link text;
+
+-- Case alerts: time from the last activity on the case, and only unassigned cases
+alter table cms_alert add column if not exists since text default 'start';
+alter table cms_alert add column if not exists unassigned boolean default false;

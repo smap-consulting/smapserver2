@@ -80,6 +80,11 @@ public class RecordEventManager {
 	public static String CASE_CLOSED = "case_closed";		// A change of status closed the case
 	public static String CASE_REOPENED = "case_reopened";	// A change of status opened a closed case again
 	
+	// Events that count as activity on a case, for alerts timed from the last activity.  Alerts,
+	// notifications and messages sent by the server are not activity
+	public static final String[] ACTIVITY_EVENTS = {"created", "changes", "assigned", "task", "inbound_msg",
+			"email_reply", "restored", "new_case", "case_reopened"};
+
 	public static String STATUS_SUCCESS = "success";
 	public static String STATUS_NEW = "new";
 	public static String STATUS_UNRESOLVED = "unresolved";

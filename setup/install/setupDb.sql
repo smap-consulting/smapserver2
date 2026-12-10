@@ -2272,6 +2272,8 @@ CREATE TABLE cms_alert (
 	name text,
 	period text,
 	filter text,
+	since text default 'start',				-- start: timed from case creation or reopen, activity: from the last activity
+	unassigned boolean default false,		-- Only cases that nobody is assigned to
 	changed_by text,
 	changed_ts TIMESTAMP WITH TIME ZONE	
 	);

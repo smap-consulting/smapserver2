@@ -111,6 +111,8 @@ public class CaseSettingsTool extends AbstractMcpTool {
 				row.put("name", a.name);
 				row.put("period", a.period);
 				row.put("filter", a.filter);
+				row.put("since", a.fromActivity() ? CaseManagementAlert.SINCE_ACTIVITY : CaseManagementAlert.SINCE_START);
+				row.put("unassigned", a.unassigned);
 				alerts.add(row);
 			}
 		}
@@ -151,7 +153,15 @@ public class CaseSettingsTool extends AbstractMcpTool {
 			for(Map<String, Object> a : alerts) {
 				text.append("\n- ").append(a.get("name"));
 				if(a.get("period") != null) {
-					text.append(", every ").append(a.get("period"));
+					text.append(CaseManagementAlert.SINCE_ACTIVITY.equals(a.get("since"))
+							? ", once a case has had no activity for " : ", once a case has been open for ")
+						.append(a.get("period"));
+					if(CaseManagementAlert.SINCE_ACTIVITY.equals(a.get("since"))) {
+						text.append(" (again after each new spell of activity)");
+					}
+				}
+				if(Boolean.TRUE.equals(a.get("unassigned"))) {
+					text.append(", only while nobody is assigned");
 				}
 				if(a.get("filter") != null) {
 					text.append(", when ").append(a.get("filter"));
