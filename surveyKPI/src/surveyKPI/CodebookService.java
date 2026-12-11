@@ -85,6 +85,7 @@ public class CodebookService extends Application {
 	public Response getCodebook(@Context HttpServletRequest request,
 			@PathParam("sId") int sId,
 			@QueryParam("language") String language,
+			@QueryParam("bundle") boolean bundle,
 			@QueryParam("tz") String tz) {
 
 		String connectionString = "surveyKPI-Codebook-json";
@@ -95,8 +96,8 @@ public class CodebookService extends Application {
 			authorise(sd, request, sId);
 			cResults = ResultsDataSource.getConnection(connectionString);
 
-			Codebook cb = getManager(sd, request, tz).get(sd, cResults, request.getRemoteUser(), sId, language,
-					isSuperUser(sd, request), GeneralUtilityMethods.getBasePath(request));
+			Codebook cb = getCodebook(getManager(sd, request, tz), sd, cResults, request, sId, language,
+					isSuperUser(sd, request), bundle);
 			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 			response = Response.ok(gson.toJson(cb)).build();
 
@@ -117,6 +118,7 @@ public class CodebookService extends Application {
 			@QueryParam("language") String language,
 			@QueryParam("landscape") boolean landscape,
 			@QueryParam("frequencies") boolean frequencies,
+			@QueryParam("bundle") boolean bundle,
 			@QueryParam("tz") String tz) {
 
 		String connectionString = "surveyKPI-Codebook-pdf";
@@ -129,8 +131,7 @@ public class CodebookService extends Application {
 
 			boolean superUser = isSuperUser(sd, request);
 			CodebookManager cm = getManager(sd, request, tz);
-			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
-					superUser, GeneralUtilityMethods.getBasePath(request));
+			Codebook cb = getCodebook(cm, sd, cResults, request, sId, language, superUser, bundle);
 			CodebookFrequencyManager.Plan plan = frequencies ? planFrequencies(sd, cResults, request, sId, cm, cb, superUser) : null;
 			SDDataSource.closeConnection(connectionString, sd);		// Not needed while counting
 			sd = null;
@@ -158,6 +159,7 @@ public class CodebookService extends Application {
 			@QueryParam("standard") String standard,
 			@QueryParam("language") String language,
 			@QueryParam("frequencies") boolean frequencies,
+			@QueryParam("bundle") boolean bundle,
 			@QueryParam("tz") String tz) {
 
 		if(!CodebookManager.DDI.equals(standard) && !CodebookManager.DATA_PACKAGE.equals(standard)) {
@@ -174,8 +176,7 @@ public class CodebookService extends Application {
 
 			boolean superUser = isSuperUser(sd, request);
 			CodebookManager cm = getManager(sd, request, tz);
-			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, language,
-					superUser, GeneralUtilityMethods.getBasePath(request));
+			Codebook cb = getCodebook(cm, sd, cResults, request, sId, language, superUser, bundle);
 			ArrayList<CodebookExportFile> files = cm.getExportFiles(sd, cResults, cb, request.getRemoteUser(), superUser);
 
 			if(CodebookManager.DDI.equals(standard)) {
@@ -212,6 +213,7 @@ public class CodebookService extends Application {
 	public Response getFrequencies(@Context HttpServletRequest request,
 			@PathParam("sId") int sId,
 			@QueryParam("showSmall") boolean showSmall,
+			@QueryParam("bundle") boolean bundle,
 			@QueryParam("tz") String tz) {
 
 		String connectionString = "surveyKPI-Codebook-frequencies";
@@ -225,8 +227,7 @@ public class CodebookService extends Application {
 			cResults = ResultsDataSource.getConnection(connectionString);
 
 			CodebookManager cm = getManager(sd, request, tz);
-			Codebook cb = cm.get(sd, cResults, request.getRemoteUser(), sId, null,
-					superUser, GeneralUtilityMethods.getBasePath(request));
+			Codebook cb = getCodebook(cm, sd, cResults, request, sId, null, superUser, bundle);
 			CodebookFrequencyManager fm = frequencyManager(cm);
 			CodebookFrequencyManager.Plan plan = fm.prepare(sd, cResults, cm, cb, request.getRemoteUser(), superUser, !showSmall);
 			SDDataSource.closeConnection(connectionString, sd);		// Not needed while counting
@@ -253,6 +254,19 @@ public class CodebookService extends Application {
 		aData.isAuthorised(sd, request, request.getRemoteUser());
 		aData.isValidSurvey(sd, request.getRemoteUser(), sId, false, superUser);
 		return frequencyManager(cm).prepare(sd, cResults, cm, cb, request.getRemoteUser(), superUser, true);
+	}
+
+	/*
+	 * The codebook of the survey, or of the whole bundle it is in
+	 */
+	private Codebook getCodebook(CodebookManager cm, Connection sd, Connection cResults, HttpServletRequest request,
+			int sId, String language, boolean superUser, boolean bundle) throws Exception {
+		if(bundle) {
+			return cm.getBundle(sd, cResults, request.getRemoteUser(), sId, language, superUser,
+					GeneralUtilityMethods.getBasePath(request));
+		}
+		return cm.get(sd, cResults, request.getRemoteUser(), sId, language, superUser,
+				GeneralUtilityMethods.getBasePath(request));
 	}
 
 	private CodebookFrequencyManager frequencyManager(CodebookManager cm) {
@@ -285,7 +299,7 @@ public class CodebookService extends Application {
 	}
 
 	private String getFilename(Codebook cb, String ext) {
-		return GeneralUtilityMethods.convertDisplayNameToDownloadName(cb.surveyName) + "_" + (ext.endsWith("pdf") ? "codebook." : "") + ext;
+		return GeneralUtilityMethods.convertDisplayNameToDownloadName(cb.bundle ? cb.bundleName : cb.surveyName) + (cb.bundle ? "_bundle" : "") + "_" + (ext.endsWith("pdf") ? "codebook." : "") + ext;
 	}
 
 	/*

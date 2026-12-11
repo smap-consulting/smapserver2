@@ -4,6 +4,7 @@
 //            unknown survey refused
 //   exports  PDF portrait and landscape, DDI 2.5, Frictionless Data Package, unknown standard refused, old codebook
 //            download type refused, XML and XLS Form downloads still work
+//   bundle   a second survey in the bundle with deliberate differences; the bundle codebook, its exports, frequencies and page
 //   page     the codebook page in a frame: questions shown, markup shown as text, search, no untranslated keys;
 //            the editor's Codebook menu item
 const E = T.expect;
@@ -15,7 +16,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 if (CONFIG.part === 'setup') {
 	const s = await ensureSurvey(T.survey);
 	check('survey ' + T.survey.name, s, s ? 'id ' + s.id : '');
-	if (s) result.state = { sId: s.id, ident: s.ident };
+	if (s) result.state = { sId: s.id, ident: s.ident, group: s.group };
 
 } else if (CONFIG.part === 'api') {
 	const cb = await getJson(base(S.sId) + '?tz=UTC');
@@ -113,6 +114,72 @@ if (CONFIG.part === 'setup') {
 	const xl = await fetchRaw('/surveyKPI/xlsForm/' + S.sId + '?filetype=xlsx');
 	const xlBytes = new Uint8Array(await xl.arrayBuffer());
 	check('xls form download', xl.status === 200 && xlBytes[0] === 0x50 && xlBytes[1] === 0x4b, xl.status);
+
+} else if (CONFIG.part === 'bundle') {
+	const b = await ensureSurvey(T.bundleSurvey, S.sId);
+	check('bundle survey ' + T.bundleSurvey.name, b && b.group === S.group, b ? b.group + ' / ' + S.group : '');
+	const one = await getJson(base(S.sId) + '?tz=UTC');
+	check('survey codebook says it is in a bundle', one.inBundle === true && !one.bundle && !(one.forms[0].variables.some(v => v.variants || v.surveys)), String(one.inBundle));
+	const cb = await getJson(base(S.sId) + '?bundle=true&tz=UTC');
+	const A = T.survey.name, B = T.bundleSurvey.name;
+	check('bundle codebook', cb.bundle === true && same(cb.bundleSurveys, [A, B]) && cb.bundleOmitted === 0, JSON.stringify(cb.bundleSurveys) + ' ' + cb.bundleOmitted);
+	const main = cb.forms[0], rep = cb.forms[1];
+	check('questions of both surveys in order', same(names(main.variables), T.bundleExpect.main), names(main.variables).join(','));
+	const v = n => main.variables.find(x => x.name === n) || {};
+	check('question in both has both surveys', same(v('cb_age').surveys, [A, B]), JSON.stringify(v('cb_age').surveys));
+	check('question in one survey', same(v('cb_stage2').surveys, [B]) && same(v('cb_colours').surveys, [A]),
+		JSON.stringify(v('cb_stage2').surveys) + ' ' + JSON.stringify(v('cb_colours').surveys));
+	const diff = (n, field) => ((v(n).variants || [])[0] || { differences: [] }).differences.find(d => d.field === field);
+	check('different label reported for the other survey', same((v('cb_name').variants || []).map(x => x.surveys), [[B]]) && v('cb_name').label === 'Name'
+		&& (diff('cb_name', 'label') || {}).value === 'Full name', JSON.stringify(v('cb_name').variants));
+	check('different hint reported as not set', diff('cb_name', 'hint') && diff('cb_name', 'hint').value == null, JSON.stringify(diff('cb_name', 'hint')));
+	check('different constraint', ((diff('cb_age', 'constraint') || {}).value || '').includes('150'), JSON.stringify(v('cb_age').variants));
+	check('same question has no differences', !v('cb_colour').variants, JSON.stringify(v('cb_colour').variants));
+	const ch = val => (v('cb_colour').choices || []).find(c => c.value === val) || {};
+	check('choices of both surveys', same((v('cb_colour').choices || []).map(c => c.value), ['red', 'blue', 'green']),
+		(v('cb_colour').choices || []).map(c => c.value).join(','));
+	check('choice in every survey has no survey list', !ch('red').surveys && !ch('red').otherLabels, JSON.stringify(ch('red')));
+	check('choice only in one survey', same(ch('green').surveys, [B]), JSON.stringify(ch('green')));
+	check('choice labelled differently', ch('blue').label === 'Blue' && same(ch('blue').otherLabels, ['Navy (' + B + ')']), JSON.stringify(ch('blue')));
+	check('repeat only in the first survey', rep && same(rep.surveys, [A]), rep ? JSON.stringify(rep.surveys) : 'none');
+	check('variable count', cb.variableCount === cb.meta.length + main.variables.length + (rep ? rep.variables.length : 0), cb.variableCount);
+
+	const fr = await getJson(base(S.sId) + '/frequencies?bundle=true&tz=UTC');
+	check('frequencies of the bundle', fr.forms && fr.forms[0].variables.some(x => x.name === 'cb_stage2'), fr.forms ? fr.forms[0].variables.length : JSON.stringify(fr).slice(0, 100));
+	const pr = await fetchRaw(base(S.sId) + '/pdf?bundle=true&tz=UTC');
+	const magic = new TextDecoder('latin1').decode(new Uint8Array(await pr.arrayBuffer()).slice(0, 5));
+	check('bundle pdf', pr.status === 200 && magic === '%PDF-' && /_bundle_codebook\.pdf/.test(pr.headers.get('content-disposition') || ''),
+		pr.status + ' ' + pr.headers.get('content-disposition'));
+	const dr = await fetchRaw(base(S.sId) + '/export?standard=ddi&bundle=true&tz=UTC');
+	const doc = new DOMParser().parseFromString(await dr.text(), 'application/xml');
+	const vars = Array.from(doc.getElementsByTagNameNS('*', 'var'));
+	const st = vars.find(x => x.getAttribute('name') === 'cb_stage2');
+	const notes = st ? Array.from(st.getElementsByTagNameNS('*', 'notes')).map(n => n.textContent).join(' ') : '';
+	check('bundle ddi has the other survey\'s question with its survey', dr.status === 200 && st && notes.includes(B), dr.status + ' ' + notes.slice(0, 120));
+	const pk = await (await fetchRaw(base(S.sId) + '/export?standard=datapackage&bundle=true&tz=UTC')).json();
+	const fnames = (pk.resources || []).flatMap(x => ((x.schema || {}).fields || []).map(f => f.name));
+	check('bundle data package', fnames.includes('cb_stage2') && fnames.includes('cb_colours'), fnames.length);
+
+	// The page, with markup in a label that differs shown as text
+	const frame = document.createElement('iframe');
+	frame.style.cssText = 'position:fixed;left:-3000px;width:1200px;height:800px';
+	frame.src = '/app/fieldManager/codebook.html?id=' + S.sId + '&bundle=true';
+	document.body.appendChild(frame);
+	const ready = await waitFor(() => {
+		const d = frame.contentDocument;
+		return d && d.querySelectorAll('tr.cb-var').length > 0 && !d.getElementById('cb_content').classList.contains('d-none');
+	}, 30000, 500);
+	check('bundle page shows', ready);
+	if (ready) {
+		const d = frame.contentDocument, w = frame.contentWindow;
+		check('scope set to the bundle', !d.getElementById('cb_scope_group').classList.contains('d-none') && d.getElementById('cb_scope').value === 'bundle');
+		const txt = d.body.innerText;
+		check('page shows surveys and differences', txt.includes(B) && txt.includes('Full name') && txt.includes('Navy'), '');
+		check('differing label with markup shown as text only', d.body.textContent.includes('CBX3') && !d.querySelector('[data-xss]') && !w.__cbx);
+		check('no untranslated keys', !/\bcbk_[a-z_]+/.test(txt), (txt.match(/\bcbk_[a-z_]+/) || [''])[0]);
+		check('bundle note', !d.getElementById('cb_bundle_note').classList.contains('d-none'));
+	}
+	frame.remove();
 
 } else if (CONFIG.part === 'page') {
 	const frame = document.createElement('iframe');

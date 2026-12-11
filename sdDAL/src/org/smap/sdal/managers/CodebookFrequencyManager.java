@@ -142,7 +142,7 @@ public class CodebookFrequencyManager {
 		}
 
 		StringBuilder key = new StringBuilder();
-		key.append(cb.surveyId).append('|').append(cb.version).append('|').append(user).append('|')
+		key.append(cb.surveyId).append('|').append(cb.bundle).append('|').append(cb.version).append('|').append(user).append('|')
 			.append(hideSmall).append('|').append(tz).append('|').append(plan.where.sql).append('|')
 			.append(plan.where.viewOwnUser).append('|').append(new Gson().toJson(plan.where.roleFilters));
 

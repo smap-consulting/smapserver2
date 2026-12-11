@@ -21,4 +21,14 @@ public class Codebook {
 	public int variableCount;
 	public ArrayList<CodebookVariable> meta = new ArrayList<> ();	// Preloads such as start time and device
 	public ArrayList<CodebookForm> forms = new ArrayList<> ();
+
+	/*
+	 * Bundles.  inBundle is set when other surveys the user can see share the survey's records.  A bundle codebook
+	 * describes the questions of all of them, each with the surveys that include it
+	 */
+	public boolean inBundle;
+	public boolean bundle;
+	public String bundleName;
+	public ArrayList<String> bundleSurveys;		// Surveys included, the one opened first
+	public int bundleOmitted;					// Surveys in the bundle the user cannot see
 }

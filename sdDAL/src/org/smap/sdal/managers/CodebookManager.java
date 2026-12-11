@@ -6,12 +6,17 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.TimeZone;
 import java.util.logging.Logger;
@@ -30,6 +35,9 @@ import org.smap.sdal.Utilities.HtmlSanitise;
 import org.smap.sdal.Utilities.PdfFonts;
 import org.smap.sdal.model.Codebook;
 import org.smap.sdal.model.CodebookChoice;
+import org.smap.sdal.model.CodebookDifference;
+import org.smap.sdal.model.CodebookFormSource;
+import org.smap.sdal.model.CodebookVariant;
 import org.smap.sdal.model.CodebookExportFile;
 import org.smap.sdal.model.CodebookExportVariable;
 import org.smap.sdal.model.CodebookForm;
@@ -135,7 +143,381 @@ public class CodebookManager {
 		SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX");
 		iso.setTimeZone(TimeZone.getTimeZone(tz));
 		cb.generatedIso = iso.format(now);
+		cb.inBundle = getBundleSurveys(sd, user, sId, superUser).size() > 1;
 		return cb;
+	}
+
+	/*
+	 * The surveys of the bundle a survey is in that the user can see, the survey itself first and then in the
+	 * order they were created.  Each is {s_id, display name}.
+	 */
+	public ArrayList<Object[]> getBundleSurveys(Connection sd, String user, int sId, boolean superUser) throws SQLException {
+		ArrayList<Object[]> list = new ArrayList<> ();
+		String sql = "select s.s_id, s.display_name from survey s, users u, user_project up, project p "
+				+ "where u.id = up.u_id and p.id = up.p_id and s.p_id = up.p_id and u.ident = ? and p.o_id = u.o_id "
+				+ "and not s.deleted "
+				+ "and s.group_survey_ident = (select group_survey_ident from survey where s_id = ?) "
+				+ (superUser ? "" : GeneralUtilityMethods.getSurveyRBAC())
+				+ "order by (s.s_id = ?) desc, s.s_id";
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			int idx = 1;
+			pstmt.setString(idx++, user);
+			pstmt.setInt(idx++, sId);
+			if(!superUser) {
+				pstmt.setString(idx++, user);
+			}
+			pstmt.setInt(idx++, sId);
+			ResultSet rs = pstmt.executeQuery();
+			while(rs.next()) {
+				list.add(new Object[] {rs.getInt(1), rs.getString(2)});
+			}
+		}
+		return list;
+	}
+
+	/*
+	 * A codebook for the whole bundle the survey is in: the questions of each survey the user can see, merged by the
+	 * column they are stored in, as the surveys of a bundle share their records.  Each question says which surveys
+	 * include it.  It is shown as most of those surveys have it, and the surveys where it differs are listed with
+	 * what is different.  Each choice says which surveys offer it, when not all of them do.
+	 */
+	public Codebook getBundle(Connection sd, Connection cResults, String user, int sId, String language,
+			boolean superUser, String basePath) throws Exception {
+
+		ArrayList<Object[]> surveys = getBundleSurveys(sd, user, sId, superUser);
+		ArrayList<Codebook> books = new ArrayList<> ();
+		for(Object[] bs : surveys) {
+			books.add(get(sd, cResults, user, (int) bs[0], language, superUser, basePath));
+		}
+		if(books.isEmpty()) {
+			throw new Exception(localisation.getString("mf_nf"));
+		}
+
+		int total = 0;
+		String groupIdent = GeneralUtilityMethods.getGroupSurveyIdent(sd, sId);
+		try (PreparedStatement pstmt = sd.prepareStatement(
+				"select count(*) from survey where group_survey_ident = ? and not deleted")) {
+			pstmt.setString(1, groupIdent);
+			ResultSet rs = pstmt.executeQuery();
+			if(rs.next()) {
+				total = rs.getInt(1);
+			}
+		}
+		String bundleName = null;
+		try (PreparedStatement pstmt = sd.prepareStatement("select display_name from survey where ident = ?")) {
+			pstmt.setString(1, groupIdent);
+			ResultSet rs = pstmt.executeQuery();
+			if(rs.next()) {
+				bundleName = rs.getString(1);
+			}
+		}
+
+		Codebook m = mergeBundle(books);
+		m.bundleName = bundleName == null ? m.surveyName : bundleName;
+		m.bundleOmitted = Math.max(0, total - books.size());
+		return m;
+	}
+
+	/*
+	 * Merge the codebooks of the surveys of a bundle, the first being the survey that was opened
+	 */
+	public Codebook mergeBundle(ArrayList<Codebook> books) {
+
+		Codebook m = books.get(0);
+		m.bundle = true;
+		m.inBundle = books.size() > 1;
+		m.bundleSurveys = new ArrayList<> ();
+		ArrayList<String> projects = new ArrayList<> ();
+		for(Codebook b : books) {
+			m.bundleSurveys.add(b.surveyName);
+			if(b.project != null && !projects.contains(b.project)) {
+				projects.add(b.project);		// The surveys of a bundle can be in different projects
+			}
+			for(String l : b.languages) {
+				if(!m.languages.contains(l)) {
+					m.languages.add(l);
+				}
+			}
+		}
+
+		m.project = String.join(", ", projects);
+
+		// Preloads and other meta data, each once
+		ArrayList<String> metaNames = new ArrayList<> ();
+		for(CodebookVariable v : m.meta) {
+			metaNames.add(v.name);
+		}
+		for(int i = 1; i < books.size(); i++) {
+			for(CodebookVariable v : books.get(i).meta) {
+				if(!metaNames.contains(v.name)) {
+					metaNames.add(v.name);
+					m.meta.add(v);
+				}
+			}
+		}
+
+		/*
+		 * Forms are matched by their table, questions by their column
+		 * versions holds each survey's copy of a question, keyed by the question in the merged codebook
+		 */
+		LinkedHashMap<String, CodebookForm> forms = new LinkedHashMap<> ();
+		HashMap<CodebookVariable, ArrayList<Object[]>> versions = new HashMap<> ();	// {survey name, variable}
+		HashMap<String, CodebookVariable> byKey = new HashMap<> ();
+
+		for(Codebook b : books) {
+			for(CodebookForm f : b.forms) {
+				String formKey = f.tableName == null ? f.name : f.tableName;
+				CodebookForm mf = forms.get(formKey);
+				if(mf == null) {
+					mf = f;
+					mf.sources = new ArrayList<> ();
+					mf.surveys = new ArrayList<> ();
+					ArrayList<CodebookVariable> own = new ArrayList<> (f.variables);
+					mf.variables = new ArrayList<> ();
+					forms.put(formKey, mf);
+					for(CodebookVariable v : own) {
+						addVersion(mf, formKey, v, b.surveyName, -1, versions, byKey);
+					}
+				} else {
+					int last = -1;		// Where the previous question of this survey is, so a new one goes after it
+					for(CodebookVariable v : f.variables) {
+						CodebookVariable existing = byKey.get(varKey(formKey, v));
+						if(existing != null) {
+							versions.get(existing).add(new Object[] {b.surveyName, v});
+							last = mf.variables.indexOf(existing);
+						} else {
+							addVersion(mf, formKey, v, b.surveyName, last + 1, versions, byKey);
+							last = last + 1;
+						}
+					}
+				}
+				mf.sources.add(new CodebookFormSource(b.surveyId, b.surveyIdent, f.formId, f.parentFormId));
+				mf.surveys.add(b.surveyName);
+			}
+		}
+
+		m.forms = new ArrayList<> (forms.values());
+		m.variableCount = 0;
+		for(CodebookVariable v : m.meta) {
+			v.number = ++m.variableCount;
+		}
+		for(CodebookForm f : m.forms) {
+			for(CodebookVariable v : f.variables) {
+				v.number = ++m.variableCount;
+				mergeVersions(v, versions.get(v));
+			}
+		}
+		return m;
+	}
+
+	private String varKey(String formKey, CodebookVariable v) {
+		return formKey + "|" + (v.columnName != null ? v.columnName : v.name);
+	}
+
+	private void addVersion(CodebookForm mf, String formKey, CodebookVariable v, String survey, int at,
+			HashMap<CodebookVariable, ArrayList<Object[]>> versions, HashMap<String, CodebookVariable> byKey) {
+		CodebookVariable mv = copyVariable(v);
+		if(at < 0 || at > mf.variables.size()) {
+			mf.variables.add(mv);
+		} else {
+			mf.variables.add(at, mv);
+		}
+		ArrayList<Object[]> list = new ArrayList<> ();
+		list.add(new Object[] {survey, v});
+		versions.put(mv, list);
+		byKey.put(varKey(formKey, v), mv);
+	}
+
+	private CodebookVariable copyVariable(CodebookVariable v) {
+		Gson gson = new Gson();
+		CodebookVariable c = gson.fromJson(gson.toJson(v), CodebookVariable.class);
+		c.columnName = v.columnName;		// Not serialised
+		c.compressed = v.compressed;
+		if(v.choices != null && c.choices != null) {
+			for(int i = 0; i < v.choices.size() && i < c.choices.size(); i++) {
+				c.choices.get(i).columnName = v.choices.get(i).columnName;
+			}
+		}
+		return c;
+	}
+
+	// The properties compared between surveys, in the order differences are listed
+	private static final String[] COMPARED = {"label", "hint", "type", "listName", "required", "relevance", "constraint",
+			"constraintMessage", "calculation", "defaultValue", "readOnly", "choiceFilter", "choicesSource", "pii"};
+
+	private String property(CodebookVariable v, String field) {
+		switch(field) {
+			case "label": return v.label;
+			case "hint": return v.hint;
+			case "type": return v.type;
+			case "listName": return v.listName;
+			case "required": return v.required;
+			case "relevance": return v.relevance;
+			case "constraint": return v.constraint;
+			case "constraintMessage": return v.constraintMessage;
+			case "calculation": return v.calculation;
+			case "defaultValue": return v.defaultValue;
+			case "readOnly": return v.readOnly;
+			case "choiceFilter": return v.choiceFilter;
+			case "choicesSource": return v.choicesSource;
+			case "pii": return v.pii;
+			default: return null;
+		}
+	}
+
+	private static String norm(String s) {
+		return (s == null || s.trim().length() == 0) ? null : s.trim();
+	}
+
+	/*
+	 * Show a question as most of the surveys that include it have it, and list the others with what differs
+	 * The list name is compared but not reported if it is the only difference, as surveys often name the same choices
+	 * differently
+	 */
+	private void mergeVersions(CodebookVariable mv, ArrayList<Object[]> list) {
+
+		mv.surveys = new ArrayList<> ();
+		LinkedHashMap<String, ArrayList<Object[]>> bySignature = new LinkedHashMap<> ();
+		for(Object[] o : list) {
+			mv.surveys.add((String) o[0]);
+			CodebookVariable v = (CodebookVariable) o[1];
+			StringBuilder sig = new StringBuilder();
+			for(String f : COMPARED) {
+				if(!f.equals("listName")) {
+					sig.append(norm(property(v, f))).append('\u0001');
+				}
+			}
+			bySignature.computeIfAbsent(sig.toString(), k -> new ArrayList<> ()).add(o);
+		}
+
+		// The most common version, the first survey's when they are equally common
+		ArrayList<Object[]> common = null;
+		for(ArrayList<Object[]> g : bySignature.values()) {
+			if(common == null || g.size() > common.size()) {
+				common = g;
+			}
+		}
+		CodebookVariable rep = (CodebookVariable) common.get(0)[1];
+		mv.label = rep.label;
+		mv.hint = rep.hint;
+		mv.type = rep.type;
+		mv.format = rep.format;
+		mv.hidden = rep.hidden;
+		mv.listName = rep.listName;
+		mv.required = rep.required;
+		mv.relevance = rep.relevance;
+		mv.constraint = rep.constraint;
+		mv.constraintMessage = rep.constraintMessage;
+		mv.calculation = rep.calculation;
+		mv.defaultValue = rep.defaultValue;
+		mv.readOnly = rep.readOnly;
+		mv.choiceFilter = rep.choiceFilter;
+		mv.choicesSource = rep.choicesSource;
+		mv.pii = rep.pii;
+
+		for(ArrayList<Object[]> g : bySignature.values()) {
+			if(g == common) {
+				continue;
+			}
+			CodebookVariable other = (CodebookVariable) g.get(0)[1];
+			CodebookVariant variant = new CodebookVariant();
+			for(Object[] o : g) {
+				variant.surveys.add((String) o[0]);
+			}
+			for(String f : COMPARED) {
+				if(f.equals("listName")) {
+					continue;
+				}
+				String a = norm(property(rep, f));
+				String b = norm(property(other, f));
+				if(a == null ? b != null : !a.equals(b)) {
+					variant.differences.add(new CodebookDifference(f, b));
+				}
+			}
+			if(mv.variants == null) {
+				mv.variants = new ArrayList<> ();
+			}
+			mv.variants.add(variant);
+		}
+
+		mergeChoices(mv, list, rep);
+	}
+
+	/*
+	 * Every choice offered by any of the surveys, matched by value, in the order of the most common version then
+	 * the others
+	 */
+	private void mergeChoices(CodebookVariable mv, ArrayList<Object[]> list, CodebookVariable rep) {
+
+		ArrayList<Object[]> withChoices = new ArrayList<> ();
+		for(Object[] o : list) {
+			if(((CodebookVariable) o[1]).choices != null) {
+				withChoices.add(o);
+			}
+		}
+		if(withChoices.isEmpty()) {
+			mv.choices = null;
+			return;
+		}
+
+		LinkedHashMap<String, CodebookChoice> merged = new LinkedHashMap<> ();
+		HashMap<String, ArrayList<String>> offeredBy = new HashMap<> ();
+		HashMap<String, LinkedHashMap<String, ArrayList<String>>> labels = new HashMap<> ();		// value: label: surveys
+
+		ArrayList<Object[]> ordered = new ArrayList<> ();
+		for(Object[] o : withChoices) {
+			if(o[1] == rep) {
+				ordered.add(0, o);
+			} else {
+				ordered.add(o);
+			}
+		}
+		for(Object[] o : ordered) {
+			String survey = (String) o[0];
+			for(CodebookChoice c : ((CodebookVariable) o[1]).choices) {
+				if(!merged.containsKey(c.value)) {
+					CodebookChoice mc = new CodebookChoice(c.value, c.label);
+					mc.columnName = c.columnName;
+					merged.put(c.value, mc);
+				}
+				offeredBy.computeIfAbsent(c.value, k -> new ArrayList<> ()).add(survey);
+				labels.computeIfAbsent(c.value, k -> new LinkedHashMap<> ())
+					.computeIfAbsent(c.label == null ? "" : c.label, k -> new ArrayList<> ()).add(survey);
+			}
+		}
+
+		// Order the surveys as the bundle orders them
+		ArrayList<String> order = new ArrayList<> ();
+		for(Object[] o : list) {
+			order.add((String) o[0]);
+		}
+
+		mv.choices = new ArrayList<> ();
+		for(CodebookChoice mc : merged.values()) {
+			ArrayList<String> by = offeredBy.get(mc.value);
+			if(by.size() < withChoices.size()) {
+				by.sort((x, y) -> order.indexOf(x) - order.indexOf(y));
+				mc.surveys = by;
+			}
+			LinkedHashMap<String, ArrayList<String>> ls = labels.get(mc.value);
+			if(ls.size() > 1) {
+				// The label most surveys use is the choice's label, the others are listed with their surveys
+				String main = null;
+				for(Map.Entry<String, ArrayList<String>> e : ls.entrySet()) {
+					if(main == null || e.getValue().size() > ls.get(main).size()) {
+						main = e.getKey();
+					}
+				}
+				mc.label = main;
+				mc.otherLabels = new ArrayList<> ();
+				for(Map.Entry<String, ArrayList<String>> e : ls.entrySet()) {
+					if(!e.getKey().equals(main)) {
+						mc.otherLabels.add(e.getKey() + " (" + String.join(", ", e.getValue()) + ")");
+					}
+				}
+			}
+			mv.choices.add(mc);
+		}
 	}
 
 	/*
@@ -585,16 +967,23 @@ public class CodebookManager {
 		/*
 		 * Title and study details
 		 */
-		PdfPTable title = textBlock(localisation.getString("cbk_title") + ": " + cb.surveyName, true, 16);
+		bundleSize = cb.bundle && cb.bundleSurveys != null ? cb.bundleSurveys.size() : 0;
+		PdfPTable title = textBlock(localisation.getString("cbk_title") + ": "
+				+ (cb.bundle ? localisation.getString("cbk_bundle") + " " + cb.bundleName : cb.surveyName), true, 16);
 		title.setSpacingAfter(8);
 		document.add(title);
 
 		PdfPTable study = new PdfPTable(new float[] {1, 3});
 		study.setWidthPercentage(60);
 		study.setHorizontalAlignment(Element.ALIGN_LEFT);
-		addStudyRow(study, "cbk_survey", cb.surveyName);
-		addStudyRow(study, "cbk_ident", cb.surveyIdent);
-		addStudyRow(study, "cbk_version", String.valueOf(cb.version));
+		if(cb.bundle) {
+			addStudyRow(study, "cbk_bundle", cb.bundleName);
+			addStudyRow(study, "cbk_bundle_surveys", String.join(", ", cb.bundleSurveys));
+		} else {
+			addStudyRow(study, "cbk_survey", cb.surveyName);
+			addStudyRow(study, "cbk_ident", cb.surveyIdent);
+			addStudyRow(study, "cbk_version", String.valueOf(cb.version));
+		}
 		addStudyRow(study, "cbk_project", cb.project);
 		addStudyRow(study, "cbk_language", cb.language);
 		addStudyRow(study, "cbk_languages", String.join(", ", cb.languages));
@@ -616,6 +1005,15 @@ public class CodebookManager {
 		missing.setSpacingBefore(6);
 		missing.setSpacingAfter(fr == null ? 10 : 2);
 		document.add(missing);
+		if(cb.bundle) {
+			String bn = localisation.getString("cbk_bundle_note");
+			if(cb.bundleOmitted > 0) {
+				bn += " " + localisation.getString("cbk_omitted").replace("%s1", String.valueOf(cb.bundleOmitted));
+			}
+			Paragraph bp = new Paragraph(PdfFonts.getPhrase(bn, false, FONT_SIZE));
+			bp.setSpacingAfter(fr == null ? 10 : 2);
+			document.add(bp);
+		}
 		if(fr != null) {
 			Paragraph note = new Paragraph(PdfFonts.getPhrase(frequencyNote(fr), false, FONT_SIZE));
 			note.setSpacingAfter(10);
@@ -642,6 +1040,11 @@ public class CodebookManager {
 						+ (f.repeatLabel != null ? f.repeatLabel + " (" + f.repeatName + ")" : f.repeatName);
 			}
 			addHeading(document, writer, root, heading, "cbk" + dest++);
+			if(f.surveys != null && f.surveys.size() < bundleSize) {
+				PdfPTable p = textBlock(localisation.getString("cbk_in_surveys") + ": " + String.join(", ", f.surveys), false, SMALL_SIZE);
+				p.setSpacingAfter(4);
+				document.add(p);
+			}
 			if(f.repeatName != null) {
 				StringBuilder sb = new StringBuilder();
 				sb.append(localisation.getString("cbk_in_form")).append(": ").append(f.parentForm);
@@ -743,6 +1146,9 @@ public class CodebookManager {
 			if(v.hidden) {
 				qc.addElement(small(localisation.getString("cbk_hidden")));
 			}
+			for(String line : bundleLines(v)) {
+				qc.addElement(small(line));
+			}
 			setDirection(qc, v.label, v.hint);
 			t.addCell(qc);
 
@@ -760,6 +1166,12 @@ public class CodebookManager {
 						text += "   " + countPercent(fc.count, fc.percent);
 					}
 					valc.addElement(new Paragraph(PdfFonts.getPhrase(text, false, SMALL_SIZE)));
+					if(c.surveys != null) {
+						valc.addElement(small("    " + localisation.getString("cbk_only_in") + ": " + String.join(", ", c.surveys)));
+					}
+					if(c.otherLabels != null) {
+						valc.addElement(small("    " + localisation.getString("cbk_also_label") + ": " + String.join("; ", c.otherLabels)));
+					}
 					setDirection(valc, c.label);
 				}
 			} else if(v.choicesSource != null) {
@@ -1027,6 +1439,57 @@ public class CodebookManager {
 		return c;
 	}
 
+	private int bundleSize = 0;		// Surveys in the bundle codebook being written or exported, 0 for a survey's codebook
+
+	/*
+	 * In a bundle codebook, the surveys that include a question when not all do, and how it differs in some of them
+	 */
+	public ArrayList<String> bundleLines(CodebookVariable v) {
+		ArrayList<String> lines = new ArrayList<> ();
+		if(v.surveys != null && v.surveys.size() < bundleSize) {
+			lines.add(localisation.getString("cbk_in_surveys") + ": " + String.join(", ", v.surveys));
+		}
+		if(v.variants != null) {
+			for(CodebookVariant cv : v.variants) {
+				StringBuilder sb = new StringBuilder(localisation.getString("cbk_differs")
+						.replace("%s1", String.join(", ", cv.surveys))).append(": ");
+				boolean first = true;
+				for(CodebookDifference d : cv.differences) {
+					if(!first) {
+						sb.append("; ");
+					}
+					first = false;
+					sb.append(localisation.getString(differenceKey(d.field))).append(" = ")
+						.append(d.value == null ? localisation.getString("cbk_not_set") : d.value);
+				}
+				lines.add(sb.toString());
+			}
+		}
+		return lines;
+	}
+
+	/*
+	 * The label of a property that can differ between surveys
+	 */
+	public static String differenceKey(String field) {
+		switch(field) {
+			case "label": return "cbk_label";
+			case "hint": return "cbk_hint";
+			case "type": return "cbk_type";
+			case "required": return "cbk_required";
+			case "relevance": return "cbk_relevance";
+			case "constraint": return "cbk_constraint";
+			case "constraintMessage": return "cbk_constraint_msg";
+			case "calculation": return "cbk_calculation";
+			case "defaultValue": return "cbk_default";
+			case "readOnly": return "cbk_readonly";
+			case "choiceFilter": return "cbk_choice_filter";
+			case "choicesSource": return "cbk_choices_from";
+			case "pii": return "cbk_pii";
+			default: return "cbk_type";
+		}
+	}
+
 	private Paragraph small(String text) {
 		Phrase ph = PdfFonts.getPhrase(text, false, SMALL_SIZE);
 		for(Chunk ch : ph.getChunks()) {
@@ -1089,6 +1552,9 @@ public class CodebookManager {
 			String user, boolean superUser) throws Exception {
 
 		HashMap<Integer, ArrayList<TableColumn>> columns = new HashMap<> ();
+		if(cb.bundle) {
+			return getBundleColumns(sd, cResults, cb, user, superUser);
+		}
 		boolean first = true;
 		for(CodebookForm f : cb.forms) {
 			ArrayList<TableColumn> cols = GeneralUtilityMethods.getColumnsInForm(
@@ -1128,11 +1594,49 @@ public class CodebookManager {
 	}
 
 	/*
+	 * The columns of each form of a bundle codebook: those of the form in each survey, each column once, in the order
+	 * of the first survey that has it
+	 */
+	private HashMap<Integer, ArrayList<TableColumn>> getBundleColumns(Connection sd, Connection cResults, Codebook cb,
+			String user, boolean superUser) throws Exception {
+
+		HashMap<Integer, ArrayList<TableColumn>> columns = new HashMap<> ();
+		boolean first = true;
+		for(CodebookForm f : cb.forms) {
+			ArrayList<TableColumn> merged = new ArrayList<> ();
+			ArrayList<String> names = new ArrayList<> ();
+			for(CodebookFormSource src : f.sources) {
+				ArrayList<TableColumn> cols = GeneralUtilityMethods.getColumnsInForm(
+						sd, cResults, localisation,
+						cb.language == null ? "none" : cb.language,
+						src.sId, src.sIdent, user,
+						null,				// roles are applied for the user
+						src.parentFormId, src.formId, f.tableName,
+						true, false, false, false,
+						first, first, first, first, first,
+						false,
+						first,
+						superUser, false, false, tz, false, false, true);
+				for(TableColumn tc : cols) {
+					if(!names.contains(tc.column_name)) {
+						names.add(tc.column_name);
+						merged.add(tc);
+					}
+				}
+			}
+			columns.put(f.formId, merged);
+			first = false;
+		}
+		return columns;
+	}
+
+	/*
 	 * Describe each column of the exported files, using the questions in the codebook
 	 */
 	public ArrayList<CodebookExportFile> buildExportFiles(Codebook cb, HashMap<Integer, ArrayList<TableColumn>> columns) {
 
 		ArrayList<CodebookExportFile> files = new ArrayList<> ();
+		bundleSize = cb.bundle && cb.bundleSurveys != null ? cb.bundleSurveys.size() : 0;
 		for(CodebookForm f : cb.forms) {
 			CodebookExportFile ef = new CodebookExportFile();
 			ef.formName = f.name;
@@ -1230,6 +1734,9 @@ public class CodebookManager {
 		v.notes = q.constraint == null ? null
 				: localisation.getString("cbk_constraint") + ": " + q.constraint
 					+ (q.constraintMessage == null ? "" : " (" + q.constraintMessage + ")");
+		for(String line : bundleLines(q)) {		// Bundle codebook: the surveys that include it and how it differs
+			v.notes = (v.notes == null ? "" : v.notes + ". ") + line;
+		}
 
 		if(q.choices != null) {
 			v.categories = q.choices;

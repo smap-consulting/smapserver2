@@ -16,4 +16,6 @@ public class CodebookForm {
 	public String repeatCount;		// Fixed count or expression
 	public String repeatRelevance;
 	public ArrayList<CodebookVariable> variables = new ArrayList<> ();
+	public ArrayList<String> surveys;			// Bundle codebook: surveys that have this form
+	public transient ArrayList<CodebookFormSource> sources;	// Bundle codebook: the form in each survey
 }
