@@ -1703,7 +1703,14 @@ public class NotificationManager {
 
 					String escTable = GeneralUtilityMethods.getMainResultsTableSurveyIdent(sd, cResults, msg.survey_ident);
 					CaseManager escCm = new CaseManager(localisation);
-					if(escTable != null && msg.instanceId != null && escCm.allowsMultipleAssignees(sd, escTable)) {
+					String escCaseName = escCm.getCaseName(cResults, escTable, msg.instanceId);
+					if(escTable != null && msg.instanceId != null && escCm.isClosed(cResults, escTable, msg.instanceId)) {
+						// A closed case is never escalated
+						notify_details = localisation.getString("esc_closed")
+								.replace("%s1", escCaseName)
+								.replace("%s2", survey.surveyData.displayName);
+						log.info("Escalate notification " + msg.notificationName + ": " + notify_details);
+					} else if(escTable != null && msg.instanceId != null && escCm.allowsMultipleAssignees(sd, escTable)) {
 
 						/*
 						 * The bundle allows a case several assignees.  The escalation adds its people and takes back
@@ -1761,7 +1768,7 @@ public class NotificationManager {
 						String surveyCase = msg.survey_case != null ? msg.survey_case : msg.survey_ident;
 						List<String> before = escCm.getOwners(sd, cResults, escTable, msg.instanceId);
 						notify_details = localisation.getString("esc_nd")
-								.replace("%s1", msg.instanceId)
+								.replace("%s1", escCaseName)
 								.replace("%s2", survey.surveyData.displayName)
 								.replace("%s3", survey.surveyData.projectName)
 								.replace("%s4", assignees.isEmpty() ? "-" : String.join(", ", assignees));
@@ -1885,7 +1892,7 @@ public class NotificationManager {
 						}
 					} else {
 						notify_details = localisation.getString("esc_nd");
-						notify_details = notify_details.replace("%s1", msg.instanceId);
+						notify_details = notify_details.replace("%s1", escCaseName);
 						notify_details = notify_details.replace("%s2", survey.surveyData.displayName);
 						notify_details = notify_details.replace("%s3", survey.surveyData.projectName);
 						notify_details = notify_details.replace("%s4", assignTo);
@@ -2018,7 +2025,7 @@ public class NotificationManager {
 							int count = refm.addReferences(sd, cResults, tableName, msg.instanceId, surveyCase, refUsers, requester);
 
 							notify_details = localisation.getString("esc_nd");
-							notify_details = notify_details.replace("%s1", msg.instanceId);
+							notify_details = notify_details.replace("%s1", new CaseManager(localisation).getCaseName(cResults, tableName, msg.instanceId));
 							notify_details = notify_details.replace("%s2", survey.surveyData.displayName);
 							notify_details = notify_details.replace("%s3", survey.surveyData.projectName);
 							notify_details = notify_details.replace("%s4", String.join(", ", refUsers));

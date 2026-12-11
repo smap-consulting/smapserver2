@@ -2,6 +2,7 @@
 //   setup     the survey and stage 2 in one bundle, one assignee at a time, the three escalation notifications
 //   new       a new record is assigned to the first user by the notification on its submission
 //   escalate  an update escalates it to the second user, in the form the notification names
+//   closed    a record made closed is not escalated, though the notification's filter matches
 //   role      a role escalation in a one-assignee bundle assigns one member of the role
 // Escalations are applied by a background process, so a part returns pending until it has happened.
 if (CONFIG.part === 'setup') {
@@ -33,6 +34,7 @@ if (CONFIG.part === 'setup') {
 		check('assigned on submission to ' + T.first, sorted(o) === T.first, o.join(','));
 		const ev = (await events(a.id, r1, 'assigned')).map(e => e.description || '');
 		check('history records the assignment', ev.some(d => d.indexOf(T.first) >= 0), ev.join(' | '));
+		check('history names the case, not its id', ev.length > 0 && ev.every(d => d.indexOf('uuid:') < 0), ev.join(' | '));
 	}
 } else if (CONFIG.part === 'escalate') {
 	const { a, b } = S, r1 = inst('r1'), r2 = inst('r2');
@@ -49,6 +51,25 @@ if (CONFIG.part === 'setup') {
 		check('escalated in the form the notification names', form === b.ident, form);
 		const sent = (await events(a.id, r2)).filter(e => e.event === 'notification' && e.status === 'success');
 		check('no email sent', sent.length === 0, sent.map(e => e.description).join(' | '));
+	}
+} else if (CONFIG.part === 'closed') {
+	// A record made closed matches the assign-on-submission notification but is never escalated
+	const { a } = S, r4 = inst('r4');
+	let made = S.closedMade;
+	if (!(await record(a.ident, r4))) {
+		check('closed record made', await submit(a.ident, r4, { es_level: 'new', es_status: 'closed' }));
+		made = Date.now();
+		result.state = { closedMade: made };
+	}
+	const rec = await record(a.ident, r4);
+	check('case is closed', rec && closedAt(rec), rec ? closedAt(rec) : 'missing');
+	if (Date.now() - (made || 0) < 90000) {
+		result.pending = true;		// Give the notification time to be processed
+	} else {
+		const o = await owners(a.ident, r4);
+		check('closed case not assigned', o && o.length === 0, (o || []).join(','));
+		const ev = await events(a.id, r4, 'assigned');
+		check('no assignment in its history', ev.length === 0, ev.map(e => e.description).join(' | '));
 	}
 } else if (CONFIG.part === 'role') {
 	const { a, rId } = S, r3 = inst('r3');

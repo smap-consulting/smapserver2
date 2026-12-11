@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.ResourceBundle;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.smap.sdal.Utilities.ApplicationException;
@@ -568,6 +569,61 @@ public class CaseManager {
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 		}
 		return item;
+	}
+
+	/*
+	 * A name for a record that people can recognise, for messages and history: its instance name, else its key,
+	 * else its record number.  The latest version of the record is used.  The instance id if it is not found.
+	 */
+	public String getCaseName(Connection cResults, String tableName, String instanceId) {
+		String name = instanceId;
+		if(tableName == null || instanceId == null) {
+			return name;
+		}
+		boolean hasHrk = false;
+		try {
+			hasHrk = GeneralUtilityMethods.hasColumn(cResults, tableName, "_hrk");
+		} catch (Exception e) {
+			hasHrk = false;
+		}
+		String sql = "select instancename, " + (hasHrk ? "_hrk" : "null as _hrk") + ", prikey from " + tableName
+				+ " where _thread = (select _thread from " + tableName + " where instanceid = ? limit 1)"
+				+ " order by prikey desc limit 1";
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+			pstmt.setString(1, instanceId);
+			ResultSet rs = pstmt.executeQuery();
+			if(rs.next()) {
+				String instanceName = rs.getString(1);
+				String hrk = rs.getString(2);
+				if(instanceName != null && instanceName.trim().length() > 0) {
+					name = instanceName.trim();
+				} else if(hrk != null && hrk.trim().length() > 0) {
+					name = hrk.trim();
+				} else {
+					name = String.valueOf(rs.getInt(3));
+				}
+			}
+		} catch (Exception e) {
+			log.log(Level.INFO, "Case name for " + instanceId + " not found: " + e.getMessage());
+		}
+		return name;
+	}
+
+	/*
+	 * True if the case the record belongs to is closed, judged by the latest version of the record
+	 */
+	public boolean isClosed(Connection cResults, String tableName, String instanceId) throws SQLException {
+		if(tableName == null || instanceId == null || !GeneralUtilityMethods.hasColumn(cResults, tableName, "_case_closed")) {
+			return false;
+		}
+		String sql = "select _case_closed is not null from " + tableName
+				+ " where _thread = (select _thread from " + tableName + " where instanceid = ? limit 1)"
+				+ " and not _bad order by prikey desc limit 1";
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+			pstmt.setString(1, instanceId);
+			ResultSet rs = pstmt.executeQuery();
+			return rs.next() && rs.getBoolean(1);
+		}
 	}
 
 	public ArrayList<CaseCount> getOpenClosed(Connection sd, Connection cResults,
