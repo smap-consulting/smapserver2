@@ -85,6 +85,9 @@ if (CONFIG.part === 'match') {
 	const iss = await getJson('/surveyKPI/issues?tz=UTC');
 	check('issues list a suggestion', iss.some(i => i.type === 'person_suggestion' && i.fixUrl.indexOf('/app/tasks/people.html?person=') === 0
 		&& i.item.indexOf(L) >= 0), '');
+	// One issue for the group of people who may be the same, not one for each pair of them
+	const groupIssues = iss.filter(i => i.type === 'person_suggestion' && i.item.indexOf(L) >= 0);
+	check('one suggestion issue per group', groupIssues.length === 1, groupIssues.length + ' issues');
 	result.state = { pA: comp.personId, p3: c3.personId, p5: c5.personId, m5: c5.id };
 }
 
