@@ -951,7 +951,7 @@ public class OpsMonitorManager {
 	// ---------------------------------------------------------------------------
 
 	/*
-	 * Write the org Operations Summary as an XLSX workbook (Summary, Units, At-risk, Alerts).
+	 * Write the org Operations Summary as an XLSX workbook (Summary, Units, People, At-risk, Alerts).
 	 * Reuses getOverview + getItems. Used by the periodic notification digest.
 	 */
 	public void writeSummaryXlsx(Connection sd, Connection cResults, int oId, OutputStream out) throws Exception {
@@ -999,6 +999,32 @@ public class OpsMonitorManager {
 				setCell(row, 3, u.overdue);
 				setCell(row, 4, Math.round(u.overduePct));
 				setCell(row, 5, u.rag);
+			}
+
+			// People: each person's open work, for a weekly review by prosecutor or officer
+			Sheet people = wb.createSheet(localise("ops_people", "People"));
+			r = 0;
+			Row ph = people.createRow(r++);
+			setCell(ph, 0, localise("ops_person", "Person"));
+			setCell(ph, 1, localise("c_name", "Name"));
+			setCell(ph, 2, localise("ops_open_cases", "Open cases"));
+			setCell(ph, 3, localise("ops_open_tasks", "Open tasks"));
+			setCell(ph, 4, localise("ops_tasks_overdue", "Overdue"));
+			setCell(ph, 5, localise("ops_overdue_pct", "Overdue %"));
+			setCell(ph, 6, localise("ops_oldest_days", "Oldest (days)"));
+			setCell(ph, 7, localise("ops_xls_status", "Status"));
+			if(ov.people != null) {
+				for(OpsWorkload w : ov.people) {
+					Row row = people.createRow(r++);
+					setCell(row, 0, w.ident);
+					setCell(row, 1, w.name);
+					setCell(row, 2, w.openCases);
+					setCell(row, 3, w.openTasks);
+					setCell(row, 4, w.overdue);
+					setCell(row, 5, Math.round(w.overduePct));
+					setCell(row, 6, w.oldestDays);
+					setCell(row, 7, w.rag);
+				}
 			}
 
 			// At-risk

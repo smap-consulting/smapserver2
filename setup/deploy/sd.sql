@@ -1322,3 +1322,23 @@ alter table record_user add column if not exists via_link text;
 -- Case alerts: time from the last activity on the case, and only unassigned cases
 alter table cms_alert add column if not exists since text default 'start';
 alter table cms_alert add column if not exists unassigned boolean default false;
+
+-- Map overlays: named polygons, such as provinces, shared by an organisation.  The polygons are in
+-- map_overlay_feature in the results database
+CREATE SEQUENCE IF NOT EXISTS map_overlay_seq START 1;
+ALTER SEQUENCE map_overlay_seq OWNER TO ws;
+CREATE TABLE IF NOT EXISTS map_overlay (
+	id integer DEFAULT NEXTVAL('map_overlay_seq') CONSTRAINT pk_map_overlay PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text,
+	description text,
+	file_name text,
+	key_property text,
+	label_property text,
+	properties text,
+	features integer,
+	changed_by text,
+	changed_ts TIMESTAMP WITH TIME ZONE
+	);
+CREATE UNIQUE INDEX IF NOT EXISTS map_overlay_name ON map_overlay(o_id, name);
+ALTER TABLE map_overlay OWNER TO ws;

@@ -49,9 +49,13 @@ import org.apache.commons.fileupload2.jakarta.servlet6.JakartaServletFileUpload;
 import org.smap.sdal.managers.CsvTableManager;
 import org.smap.sdal.managers.FileManager;
 import org.smap.sdal.managers.OfflineLayerManager;
+import org.smap.sdal.managers.MapOverlayManager;
+import org.smap.sdal.Utilities.ApplicationException;
+import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.managers.SharedResourceManager;
 import org.smap.sdal.model.CsvTable;
 import org.smap.sdal.model.OfflineLayer;
+import org.smap.sdal.model.MapOverlay;
 import org.smap.sdal.model.SharedHistoryItem;
 
 import com.google.gson.Gson;
@@ -696,6 +700,246 @@ public class SharedResources extends Application {
 		}
 
 		return response;
+	}
+
+	/*
+	 * Get the organisation's map overlays
+	 */
+	@GET
+	@Produces("application/json")
+	@Path("/overlays")
+	public Response getMapOverlays(@Context HttpServletRequest request) {
+
+		Response response = null;
+		String connectionString = "surveyKPI-SharedResources-getMapOverlays";
+
+		Connection sd = SDDataSource.getConnection(connectionString);
+		orgLevelAuth.isAuthorised(sd, request, request.getRemoteUser());
+
+		try {
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
+			response = Response.ok(gson.toJson(new MapOverlayManager(localisation(sd, request)).getOverlays(sd, oId))).build();
+		} catch(Exception ex) {
+			log.log(Level.SEVERE, ex.getMessage(), ex);
+			response = Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * Get the polygons of a map overlay, simplified, for a preview
+	 */
+	@GET
+	@Produces("application/json")
+	@Path("/overlays/{id}/features")
+	public Response getMapOverlayFeatures(@Context HttpServletRequest request,
+			@PathParam("id") int id) {
+
+		Response response = null;
+		String connectionString = "surveyKPI-SharedResources-getMapOverlayFeatures";
+
+		Connection sd = SDDataSource.getConnection(connectionString);
+		orgLevelAuth.isAuthorised(sd, request, request.getRemoteUser());
+		Connection cResults = null;
+
+		try {
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+			MapOverlayManager mom = new MapOverlayManager(localisation(sd, request));
+			if(mom.getOverlay(sd, oId, id) == null) {
+				response = Response.status(Status.NOT_FOUND).build();
+			} else {
+				cResults = ResultsDataSource.getConnection(connectionString);
+				response = Response.ok(mom.getFeatures(cResults, id).toString()).build();
+			}
+		} catch(Exception ex) {
+			log.log(Level.SEVERE, ex.getMessage(), ex);
+			response = Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+			ResultsDataSource.closeConnection(connectionString, cResults);
+		}
+		return response;
+	}
+
+	/*
+	 * Download a map overlay as a GeoJSON file
+	 */
+	@GET
+	@Produces("application/geo+json")
+	@Path("/overlays/{id}/file")
+	public Response getMapOverlayFile(@Context HttpServletRequest request,
+			@PathParam("id") int id) {
+
+		Response response = null;
+		String connectionString = "surveyKPI-SharedResources-getMapOverlayFile";
+
+		Connection sd = SDDataSource.getConnection(connectionString);
+		orgLevelAuth.isAuthorised(sd, request, request.getRemoteUser());
+		Connection cResults = null;
+
+		try {
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+			MapOverlayManager mom = new MapOverlayManager(localisation(sd, request));
+			MapOverlay overlay = mom.getOverlay(sd, oId, id);
+			if(overlay == null) {
+				response = Response.status(Status.NOT_FOUND).build();
+			} else {
+				cResults = ResultsDataSource.getConnection(connectionString);
+				String fileName = overlay.name.replaceAll("[^A-Za-z0-9_-]+", "_") + ".geojson";
+				response = Response.ok(mom.getFeatureFile(cResults, id).toString())
+						.header("Content-Disposition", "attachment; filename=\"" + fileName + "\"")
+						.build();
+			}
+		} catch(Exception ex) {
+			log.log(Level.SEVERE, ex.getMessage(), ex);
+			response = Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+			ResultsDataSource.closeConnection(connectionString, cResults);
+		}
+		return response;
+	}
+
+	/*
+	 * Add or update a map overlay.  The file is optional on an update, without one only the name, description and
+	 * the properties used for the key and label change.
+	 */
+	@POST
+	@Produces("application/json")
+	@Path("/overlays")
+	public Response saveMapOverlay(@Context HttpServletRequest request) {
+
+		Response response = null;
+		String connectionString = "surveyKPI-SharedResources-saveMapOverlay";
+
+		Connection sd = SDDataSource.getConnection(connectionString);
+		orgLevelDelete.isAuthorised(sd, request, request.getRemoteUser());
+		Connection cResults = null;
+
+		DiskFileItemFactory fileItemFactory = DiskFileItemFactory.builder().get();
+		JakartaServletFileUpload uploadHandler = new JakartaServletFileUpload(fileItemFactory);
+
+		int id = 0;
+		String name = null;
+		String description = null;
+		String keyProperty = null;
+		String labelProperty = null;
+		String fileName = null;
+		FileItem fileItem = null;
+		String user = request.getRemoteUser();
+		ResourceBundle localisation = null;
+
+		try {
+			localisation = localisation(sd, request);
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, user);
+
+			List<?> items = uploadHandler.parseRequest(request);
+			for(Object o : items) {
+				FileItem item = (FileItem) o;
+				if(item.isFormField()) {
+					String fieldName = item.getFieldName();
+					String value = item.getString(java.nio.charset.StandardCharsets.UTF_8).trim();
+					if(fieldName.equals("id")) {
+						try {
+							id = Integer.parseInt(value);
+						} catch (Exception e) {
+							id = 0;
+						}
+					} else if(fieldName.equals("name")) {
+						name = value;
+					} else if(fieldName.equals("description")) {
+						description = value;
+					} else if(fieldName.equals("keyProperty")) {
+						keyProperty = value.length() > 0 ? value : null;
+					} else if(fieldName.equals("labelProperty")) {
+						labelProperty = value.length() > 0 ? value : null;
+					}
+				} else if(item.getName() != null && item.getName().trim().length() > 0) {
+					fileName = item.getName().trim();
+					int sep = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'));
+					if(sep >= 0) {
+						fileName = fileName.substring(sep + 1);
+					}
+					if(item.getSize() > MapOverlayManager.MAX_FILE_SIZE) {
+						throw new ApplicationException(localisation.getString("ov_big").replace("%s1", "20"));
+					}
+					fileItem = item;
+				}
+			}
+
+			if(name == null || name.length() == 0) {
+				return Response.status(Status.BAD_REQUEST).entity(localisation.getString("ov_name")).build();
+			}
+			if(id <= 0 && fileItem == null) {
+				return Response.status(Status.BAD_REQUEST).entity(localisation.getString("ov_file")).build();
+			}
+			name = HtmlSanitise.checkCleanName(name, localisation);
+			description = HtmlSanitise.checkCleanName(description, localisation);
+			fileName = HtmlSanitise.checkCleanName(fileName, localisation);
+
+			cResults = ResultsDataSource.getConnection(connectionString);
+			MapOverlay overlay = new MapOverlayManager(localisation).save(sd, cResults, oId, user, id, name, description,
+					keyProperty, labelProperty, fileName, fileItem == null ? null : fileItem.getInputStream());
+
+			Gson gson = new GsonBuilder().disableHtmlEscaping().create();
+			response = Response.ok(gson.toJson(overlay)).build();
+
+		} catch (SQLException e) {
+			String state = e.getSQLState();
+			if(state != null && state.startsWith("23")) {
+				response = Response.status(Status.CONFLICT).build();		// Duplicate name
+			} else {
+				log.log(Level.SEVERE, "Error", e);
+				response = Response.serverError().build();
+			}
+		} catch (ApplicationException e) {
+			response = Response.status(Status.BAD_REQUEST).entity(GeneralUtilityMethods.getSafeText(e.getMessage(), true)).build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Error saving map overlay", e);
+			response = Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+			ResultsDataSource.closeConnection(connectionString, cResults);
+		}
+		return response;
+	}
+
+	/*
+	 * Delete a map overlay
+	 */
+	@Path("/overlays/{id}")
+	@DELETE
+	public Response deleteMapOverlay(@Context HttpServletRequest request,
+			@PathParam("id") int id) {
+
+		Response response = null;
+		String connectionString = "surveyKPI-SharedResources-deleteMapOverlay";
+
+		Connection sd = SDDataSource.getConnection(connectionString);
+		orgLevelDelete.isAuthorised(sd, request, request.getRemoteUser());
+		Connection cResults = null;
+
+		try {
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+			cResults = ResultsDataSource.getConnection(connectionString);
+			new MapOverlayManager(localisation(sd, request)).delete(sd, cResults, oId, id);
+			response = Response.ok().build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Error", e);
+			response = Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+			ResultsDataSource.closeConnection(connectionString, cResults);
+		}
+		return response;
+	}
+
+	private ResourceBundle localisation(Connection sd, HttpServletRequest request) throws SQLException {
+		Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
+		return ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 	}
 }
 

@@ -2672,3 +2672,26 @@ CREATE TABLE IF NOT EXISTS person_index_job (
 	finished_at TIMESTAMP WITH TIME ZONE
 	);
 ALTER TABLE person_index_job OWNER TO ws;
+
+DROP SEQUENCE IF EXISTS map_overlay_seq CASCADE;
+CREATE SEQUENCE map_overlay_seq START 1;
+ALTER SEQUENCE map_overlay_seq OWNER TO ws;
+
+-- Map overlays: named polygons, such as provinces, shared by an organisation.  The polygons are in
+-- map_overlay_feature in the results database
+DROP TABLE IF EXISTS map_overlay CASCADE;
+CREATE TABLE map_overlay (
+	id integer DEFAULT NEXTVAL('map_overlay_seq') CONSTRAINT pk_map_overlay PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text,
+	description text,
+	file_name text,
+	key_property text,				-- The property that names each polygon, matched against answers
+	label_property text,			-- The property shown for each polygon
+	properties text,				-- JSON array of the polygons' property names
+	features integer,
+	changed_by text,
+	changed_ts TIMESTAMP WITH TIME ZONE
+	);
+CREATE UNIQUE INDEX map_overlay_name ON map_overlay(o_id, name);
+ALTER TABLE map_overlay OWNER TO ws;

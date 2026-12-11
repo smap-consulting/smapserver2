@@ -1,0 +1,35 @@
+{
+	"name": "map-overlay",
+	"group": "dashboard",
+	"description": "Map overlays (docs admin-shared-resources.rst: Map Overlays, analysis-dashboard.rst: Using Map Overlays). An overlay of three squares is uploaded as GeoJSON in Shared Resources and listed for dashboard maps. A map with no question grouped by it counts records by location, and by an answer matched to each square's name ignoring case and spaces; records outside every square or naming none are left out. A file with no polygons is refused, a duplicate name gives 409, a CSV overlay with WKT is made and deleted, and the overlay downloads as GeoJSON that uploads again (the copy is deleted). Polygons are returned with each area. Keeps the survey, its four records and the overlay.",
+	"kind": "cm",
+	"harness": "map-overlay.js",
+	"page": "/app/fieldAnalysis/index.html",
+	"prefix": "mo",
+	"survey": {
+		"name": "Map overlay test",
+		"questions": [
+			{ "type": "geopoint", "name": "mo_loc", "label": "Location" },
+			{ "type": "text", "name": "mo_area", "label": "Area" }
+		]
+	},
+	"overlay": {
+		"name": "Regression squares",
+		"key": "name",
+		"squares": { "Alpha": [150, -31], "Bravo": [151, -31], "Charlie": [152, -31] }
+	},
+	"records": [
+		{ "id": "a1", "lon": 150.5, "lat": -30.5, "area": "Alpha" },
+		{ "id": "a2", "lon": 150.2, "lat": -30.8, "area": "  alpha " },
+		{ "id": "b1", "lon": 151.5, "lat": -30.5, "area": "Charlie" },
+		{ "id": "out", "lon": 160.5, "lat": -30.5, "area": "Zulu" }
+	],
+	"expect": {
+		"location": { "Alpha": 2, "Bravo": 1 },
+		"name": { "Alpha": 2, "Charlie": 1 }
+	},
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "check" }
+	]
+}

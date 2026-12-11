@@ -78,6 +78,7 @@ public class Regions extends Application {
 	private class RegionList {
 		ArrayList<RegionGrid> grids;
 		ArrayList<Shape> shapes = new ArrayList<> ();
+		ArrayList<org.smap.sdal.model.MapOverlay> overlays;	// The organisation's map overlays
 	}
 
 	private class NewGrid {
@@ -122,6 +123,7 @@ public class Regions extends Application {
 
 			RegionList list = new RegionList();
 			list.grids = new RegionManager(getLocalisation(sd, request)).getGrids(sd, oId, groupIdent);
+			list.overlays = new org.smap.sdal.managers.MapOverlayManager(getLocalisation(sd, request)).getOverlays(sd, oId);
 
 			// The geoshape questions of the surveys in the bundle that the user can access, this survey's first
 			// The access check is the one Authorise.isValidSurvey makes, which closes the connection when it fails
