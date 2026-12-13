@@ -2695,3 +2695,19 @@ CREATE TABLE map_overlay (
 	);
 CREATE UNIQUE INDEX map_overlay_name ON map_overlay(o_id, name);
 ALTER TABLE map_overlay OWNER TO ws;
+
+-- External modules: optional components deployed separately from the core, such as a set of reports
+-- written for one installation.  A module records itself here when it starts and is listed in the
+-- console's Modules menu while it is running.  Its settings are kept here so they survive a redeploy
+DROP TABLE IF EXISTS module CASCADE;
+CREATE TABLE module (
+	id text CONSTRAINT pk_module PRIMARY KEY,
+	name text,
+	version text,
+	home text,						-- Page the menu opens, relative to /module/<id>/
+	groups text,					-- JSON array of the security groups that can open the module
+	settings text,					-- JSON object, read and written only by the module
+	running boolean default false,
+	registered_ts TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE module OWNER TO ws;

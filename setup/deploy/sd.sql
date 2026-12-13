@@ -1342,3 +1342,18 @@ CREATE TABLE IF NOT EXISTS map_overlay (
 	);
 CREATE UNIQUE INDEX IF NOT EXISTS map_overlay_name ON map_overlay(o_id, name);
 ALTER TABLE map_overlay OWNER TO ws;
+
+-- External modules: optional components deployed separately from the core, such as a set of reports
+-- written for one installation.  A module records itself here when it starts and is listed in the
+-- console's Modules menu while it is running.  Its settings are kept here so they survive a redeploy
+CREATE TABLE IF NOT EXISTS module (
+	id text CONSTRAINT pk_module PRIMARY KEY,
+	name text,
+	version text,
+	home text,
+	groups text,
+	settings text,
+	running boolean default false,
+	registered_ts TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE module OWNER TO ws;
