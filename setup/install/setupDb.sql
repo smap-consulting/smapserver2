@@ -2705,7 +2705,8 @@ CREATE TABLE module (
 	name text,
 	version text,
 	home text,						-- Page the menu opens, relative to /module/<id>/
-	groups text,					-- JSON array of the security groups that can open the module
+	groups text,
+	orgs text,					-- JSON array of the security groups that can open the module
 	settings text,					-- JSON object, read and written only by the module
 	running boolean default false,
 	registered_ts TIMESTAMP WITH TIME ZONE

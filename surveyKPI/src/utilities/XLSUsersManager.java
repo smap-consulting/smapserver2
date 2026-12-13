@@ -275,7 +275,7 @@ public class XLSUsersManager {
 		UserManager um = new UserManager(localisation);
 
 		// External modules can be hidden and chosen as the start module, as core modules can
-		ArrayList<ExternalModule> externalModules = new ModuleManager().getAll(sd);
+		ArrayList<ExternalModule> externalModules = new ModuleManager().getForOrg(sd, oId);
 		
 		try {
 			pstmt = sd.prepareStatement(sql);

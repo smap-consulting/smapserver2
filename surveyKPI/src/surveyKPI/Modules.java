@@ -19,6 +19,9 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -52,6 +55,7 @@ import com.google.gson.reflect.TypeToken;
 /*
  * External modules
  * Each module checks access to its own pages and services against the groups set here
+ * A module's groups apply to the whole server, so only the server owner can change them
  */
 @Path("/modules")
 public class Modules extends Application {
@@ -59,16 +63,27 @@ public class Modules extends Application {
 	private static Logger log = Logger.getLogger(Modules.class.getName());
 
 	Authorise aAdmin = null;
+	Authorise aOwner = null;
+
+	private class Org {
+		int id;
+		String name;
+	}
 
 	private class Access {
 		ExternalModule module;
 		ArrayList<UserGroup> available;		// Groups that can be chosen
+		ArrayList<Org> organisations;		// Organisations that can be chosen
 	}
 
 	public Modules() {
 		ArrayList<String> authorisations = new ArrayList<String> ();
 		authorisations.add(Authorise.ADMIN);
 		aAdmin = new Authorise(authorisations, null);
+
+		ArrayList<String> authorisationsOwner = new ArrayList<String> ();
+		authorisationsOwner.add(Authorise.OWNER);
+		aOwner = new Authorise(authorisationsOwner, null);
 	}
 
 	/*
@@ -97,7 +112,7 @@ public class Modules extends Application {
 	}
 
 	/*
-	 * Every registered module with the groups that can open it, for user management
+	 * Every module the administrator's organisation can use, with the groups that can open it, for user management
 	 */
 	@GET
 	@Path("/all")
@@ -110,7 +125,8 @@ public class Modules extends Application {
 		Response response = null;
 
 		try {
-			response = Response.ok(new Gson().toJson(new ModuleManager().getAll(sd))).build();
+			int oId = GeneralUtilityMethods.getUserContext(sd, request, request.getRemoteUser()).oId;
+			response = Response.ok(new Gson().toJson(new ModuleManager().getForOrg(sd, oId))).build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Getting all modules", e);
 			response = Response.serverError().build();
@@ -122,7 +138,7 @@ public class Modules extends Application {
 	}
 
 	/*
-	 * The groups that can open a module and the groups that could be chosen
+	 * The groups and organisations that can use a module and those that could be chosen
 	 */
 	@GET
 	@Path("/{id}/access")
@@ -131,7 +147,7 @@ public class Modules extends Application {
 
 		String connectionString = "surveyKPI-Modules-Access";
 		Connection sd = SDDataSource.getConnection(connectionString);
-		aAdmin.isAuthorised(sd, request, request.getRemoteUser());
+		aOwner.isAuthorised(sd, request, request.getRemoteUser());
 		Response response = null;
 
 		try {
@@ -141,6 +157,7 @@ public class Modules extends Application {
 				response = Response.status(Status.NOT_FOUND).build();
 			} else {
 				access.available = GeneralUtilityMethods.getSecurityGroups(sd);
+				access.organisations = getOrganisations(sd);
 				response = Response.ok(new Gson().toJson(access)).build();
 			}
 		} catch (Exception e) {
@@ -154,7 +171,7 @@ public class Modules extends Application {
 	}
 
 	/*
-	 * Set the groups that can open a module, a JSON array of group names.  Admin is always included
+	 * Set the groups that can open a module, a JSON array of group names.  Server Owner is always included
 	 */
 	@PUT
 	@Path("/{id}/groups")
@@ -164,7 +181,7 @@ public class Modules extends Application {
 
 		String connectionString = "surveyKPI-Modules-Groups";
 		Connection sd = SDDataSource.getConnection(connectionString);
-		aAdmin.isAuthorised(sd, request, request.getRemoteUser());
+		aOwner.isAuthorised(sd, request, request.getRemoteUser());
 		Response response = null;
 
 		try {
@@ -184,5 +201,53 @@ public class Modules extends Application {
 		}
 
 		return response;
+	}
+
+	/*
+	 * Set the organisations that can use a module, a JSON array of organisation ids.  Empty for all organisations
+	 */
+	@PUT
+	@Path("/{id}/orgs")
+	@Consumes(MediaType.APPLICATION_JSON)
+	@Produces(MediaType.TEXT_PLAIN)
+	public Response setOrgs(@Context HttpServletRequest request, @PathParam("id") String id, String body) {
+
+		String connectionString = "surveyKPI-Modules-Orgs";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		aOwner.isAuthorised(sd, request, request.getRemoteUser());
+		Response response = null;
+
+		try {
+			ArrayList<Integer> orgs = new Gson().fromJson(body, new TypeToken<ArrayList<Integer>>() {}.getType());
+			new ModuleManager().setOrgs(sd, id, orgs);
+			log.info("Organisations for module " + GeneralUtilityMethods.getSafeText(id, true) + " set by " + request.getRemoteUser());
+			response = Response.ok("Saved").build();
+		} catch (ApplicationException e) {
+			response = Response.status(Status.BAD_REQUEST).type("text/plain; charset=UTF-8").entity(e.getMessage()).build();
+		} catch (JsonSyntaxException e) {
+			response = Response.status(Status.BAD_REQUEST).type("text/plain; charset=UTF-8").entity("Invalid organisations").build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Setting module organisations", e);
+			response = Response.serverError().build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+
+		return response;
+	}
+
+	private ArrayList<Org> getOrganisations(Connection sd) throws SQLException {
+		ArrayList<Org> orgs = new ArrayList<> ();
+		String sql = "select id, name from organisation order by name asc";
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			ResultSet rs = pstmt.executeQuery();
+			while(rs.next()) {
+				Org o = new Org();
+				o.id = rs.getInt(1);
+				o.name = rs.getString(2);
+				orgs.add(o);
+			}
+		}
+		return orgs;
 	}
 }

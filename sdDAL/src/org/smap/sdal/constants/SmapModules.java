@@ -20,8 +20,8 @@ import org.smap.sdal.model.UserGroup;
  * The same list is in the client (common.js), keep them in step.
  *
  * External modules (see ModuleManager) are modules too: they can be hidden and chosen as the start module.  They are
- * named by their id, which cannot be the name of a core module, and the groups that give access to each are set by an
- * administrator.  Methods that take a list of external modules include them; the others cover only the core modules.
+ * named by their id, which cannot be the name of a core module, and the groups that give access to each are set by the
+ * server owner.  Methods that take a list of external modules include them; the others cover only the core modules.
  */
 public class SmapModules {
 
@@ -109,8 +109,8 @@ public class SmapModules {
 	}
 
 	/*
-	 * The groups that give access to an external module, as ids.  Always includes Admin, so an administrator
-	 * can always reach the module's settings
+	 * The groups that give access to an external module, as ids.  Always includes Server Owner, so the server
+	 * owner can always reach the module's settings
 	 */
 	public static int[] groupIds(List<String> groups) {
 		List<Integer> ids = new ArrayList<>();
@@ -122,8 +122,8 @@ public class SmapModules {
 				}
 			}
 		}
-		if(!ids.contains(Authorise.ADMIN_ID)) {
-			ids.add(0, Authorise.ADMIN_ID);
+		if(!ids.contains(Authorise.OWNER_ID)) {
+			ids.add(0, Authorise.OWNER_ID);
 		}
 		int[] out = new int[ids.size()];
 		for(int i = 0; i < out.length; i++) {

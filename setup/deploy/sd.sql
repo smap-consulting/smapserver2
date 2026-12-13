@@ -1352,8 +1352,10 @@ CREATE TABLE IF NOT EXISTS module (
 	version text,
 	home text,
 	groups text,
+	orgs text,
 	settings text,
 	running boolean default false,
 	registered_ts TIMESTAMP WITH TIME ZONE
 	);
 ALTER TABLE module OWNER TO ws;
+alter table module add column if not exists orgs text;		-- Organisations that can use the module, JSON array of ids; null for all

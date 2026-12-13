@@ -42,6 +42,9 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
  * served at /module/<id>/.  To the user they are modules like any other: listed in the Modules
  * menu, hidden per user, chosen as a start module (see SmapModules).
  *
+ * The server owner chooses the security groups and the organisations that can use each module.  A user can
+ * use a module when one of their groups is chosen and their current organisation is, or no organisations are chosen.
+ *
  * A module calls register() when it starts and stopped() when it stops, so only running modules
  * are offered.  The row is kept when a module stops so that its settings, and the security groups
  * an administrator has chosen for it, survive a redeploy.
@@ -52,11 +55,12 @@ public class ModuleManager {
 	private static final Pattern HOME_PATTERN = Pattern.compile("[A-Za-z0-9_\\-]+(/[A-Za-z0-9_\\-]+)*\\.html");
 
 	private static final Type GROUP_LIST = new TypeToken<ArrayList<String>>() {}.getType();
+	private static final Type ORG_LIST = new TypeToken<ArrayList<Integer>>() {}.getType();
 
 	/*
 	 * Record a module as running, keeping any settings it already has
 	 * The groups in module.json are used only when the module is first registered, after that they are
-	 * the ones an administrator has chosen
+	 * the ones the server owner has chosen
 	 */
 	public void register(Connection sd, ExternalModule m) throws SQLException, ApplicationException {
 
@@ -107,7 +111,7 @@ public class ModuleManager {
 		ArrayList<ExternalModule> modules = new ArrayList<> ();
 		Gson gson = new Gson();
 
-		String sql = "select id, name, version, home, groups, running from module order by name asc";
+		String sql = "select id, name, version, home, groups, orgs, running from module order by name asc";
 		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
 			ResultSet rs = pstmt.executeQuery();
 			while(rs.next()) {
@@ -119,7 +123,22 @@ public class ModuleManager {
 				String groups = rs.getString("groups");
 				m.groups = cleanGroups(groups == null ? null : gson.fromJson(groups, GROUP_LIST));
 				m.groupIds = SmapModules.groupIds(m.groups);
+				String orgs = rs.getString("orgs");
+				m.orgs = orgs == null ? null : gson.fromJson(orgs, ORG_LIST);
 				m.running = rs.getBoolean("running");
+				modules.add(m);
+			}
+		}
+		return modules;
+	}
+
+	/*
+	 * The registered modules an organisation can use
+	 */
+	public ArrayList<ExternalModule> getForOrg(Connection sd, int oId) throws SQLException {
+		ArrayList<ExternalModule> modules = new ArrayList<> ();
+		for(ExternalModule m : getAll(sd)) {
+			if(inOrg(m, oId)) {
 				modules.add(m);
 			}
 		}
@@ -146,7 +165,7 @@ public class ModuleManager {
 		List<String> hidden = SmapModules.parse(getHiddenModules(sd, user.ident));
 
 		ArrayList<ExternalModule> modules = new ArrayList<> ();
-		for(ExternalModule m : getAll(sd)) {
+		for(ExternalModule m : getForOrg(sd, user.oId)) {
 			if(m.running && isAllowed(m, user) && !hidden.contains(m.id)) {
 				m.url = "/module/" + m.id + "/" + m.home;
 				modules.add(m);
@@ -156,7 +175,7 @@ public class ModuleManager {
 	}
 
 	/*
-	 * True if the user's security groups give access to the module.  For a module's own services
+	 * True if the user's security groups and current organisation give access to the module.  For a module's own services
 	 */
 	public boolean isAllowed(Connection sd, String id, UserContext user) throws SQLException {
 		ExternalModule m = get(sd, id);
@@ -164,11 +183,46 @@ public class ModuleManager {
 	}
 
 	private boolean isAllowed(ExternalModule m, UserContext user) {
-		return user.inAnyGroup(m.groups);
+		return user.inAnyGroup(m.groups) && inOrg(m, user.oId);
+	}
+
+	private boolean inOrg(ExternalModule m, int oId) {
+		return m.orgs == null || m.orgs.isEmpty() || m.orgs.contains(oId);
 	}
 
 	/*
-	 * Set the security groups that can open a module.  Admin is always included
+	 * Set the organisations that can use a module.  Empty or null for all organisations
+	 */
+	public void setOrgs(Connection sd, String id, List<Integer> orgs) throws SQLException, ApplicationException {
+		ArrayList<Integer> clean = new ArrayList<> ();
+		if(orgs != null) {
+			String sqlOrg = "select count(*) from organisation where id = ?";
+			try (PreparedStatement pstmt = sd.prepareStatement(sqlOrg)) {
+				for(Integer o : orgs) {
+					if(o == null || clean.contains(o)) {
+						continue;
+					}
+					pstmt.setInt(1, o);
+					ResultSet rs = pstmt.executeQuery();
+					if(!rs.next() || rs.getInt(1) == 0) {
+						throw new ApplicationException("Unknown organisation");
+					}
+					clean.add(o);
+				}
+			}
+		}
+		String sql = "update module set orgs = ? where id = ?";
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setString(1, clean.isEmpty() ? null : new Gson().toJson(clean));
+			pstmt.setString(2, id);
+			if(pstmt.executeUpdate() == 0) {
+				throw new ApplicationException("Unknown module");
+			}
+		}
+	}
+
+	/*
+	 * Set the security groups that can open a module.  Server Owner is always included
 	 */
 	public void setGroups(Connection sd, String id, List<String> groups) throws SQLException, ApplicationException {
 		if(groups != null) {
@@ -214,11 +268,11 @@ public class ModuleManager {
 	}
 
 	/*
-	 * Known groups only, no repeats, Admin always first
+	 * Known groups only, no repeats, Server Owner always first
 	 */
 	private ArrayList<String> cleanGroups(List<String> groups) {
 		ArrayList<String> out = new ArrayList<> ();
-		out.add(Authorise.ADMIN);
+		out.add(Authorise.OWNER);
 		if(groups != null) {
 			for(String g : groups) {
 				if(g != null && Authorise.getGroupId(g) > 0 && !out.contains(g)) {

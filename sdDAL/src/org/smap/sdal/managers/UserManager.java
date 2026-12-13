@@ -284,7 +284,7 @@ public class UserManager {
 			}
 
 			// The module the user starts in after logging on
-			ArrayList<ExternalModule> externalModules = new ModuleManager().getAll(sd);
+			ArrayList<ExternalModule> externalModules = new ModuleManager().getForOrg(sd, user.o_id);
 			user.landing_module = SmapModules.landing(user.start_module, user.hidden_modules, user.groups, externalModules);
 			user.landing_page = SmapModules.page(user.landing_module, externalModules);
 
@@ -549,7 +549,7 @@ public class UserManager {
 		try {
 			PasswordManager pwm = new PasswordManager(sd, localisation.getLocale(), localisation, userIdent, serverName);	// For new users use the ident of the user creating this user
 			pwm.checkStrength(u.password);
-			SmapModules.check(u, localisation, new ModuleManager().getAll(sd));		// Hidden and start modules
+			SmapModules.check(u, localisation, new ModuleManager().getForOrg(sd, o_id));		// Hidden and start modules
 
 			String language = u.language;
 			if(language == null || language.trim().length() == 0) {
@@ -968,13 +968,13 @@ public class UserManager {
 				// restores saved settings, which must not stop the switch, so settings that no longer pass are dropped
 				if(isSwitch) {
 					try {
-						SmapModules.check(u, localisation, new ModuleManager().getAll(sd));
+						SmapModules.check(u, localisation, new ModuleManager().getForOrg(sd, adminUserOrgId));
 					} catch (ApplicationException e) {
 						u.hidden_modules = null;
 						u.start_module = null;
 					}
 				} else {
-					SmapModules.check(u, localisation, new ModuleManager().getAll(sd));
+					SmapModules.check(u, localisation, new ModuleManager().getForOrg(sd, adminUserOrgId));
 				}
 
 				// Update the saved settings for this user
