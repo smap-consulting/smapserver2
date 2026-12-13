@@ -9,6 +9,7 @@ import java.util.ResourceBundle;
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
+import org.smap.sdal.model.ExternalModule;
 import org.smap.sdal.model.User;
 import org.smap.sdal.model.UserGroup;
 
@@ -17,6 +18,10 @@ import org.smap.sdal.model.UserGroup;
  * An administrator can hide modules from a user and choose the module a user starts in after logging on.
  * Hiding a module only changes the menu; the services behind it are protected by the security groups as before.
  * The same list is in the client (common.js), keep them in step.
+ *
+ * External modules (see ModuleManager) are modules too: they can be hidden and chosen as the start module.  They are
+ * named by their id, which cannot be the name of a core module, and the groups that give access to each are set by an
+ * administrator.  Methods that take a list of external modules include them; the others cover only the core modules.
  */
 public class SmapModules {
 
@@ -75,25 +80,102 @@ public class SmapModules {
 	}
 
 	public static String page(String module) {
-		return module == null ? null : PAGES.get(module);
+		return page(module, null);
+	}
+
+	public static String page(String module, List<ExternalModule> external) {
+		if(module == null) {
+			return null;
+		}
+		String page = PAGES.get(module);
+		if(page == null) {
+			ExternalModule m = find(module, external);
+			if(m != null) {
+				page = "/module/" + m.id + "/" + m.home;
+			}
+		}
+		return page;
+	}
+
+	private static ExternalModule find(String module, List<ExternalModule> external) {
+		if(module != null && external != null) {
+			for(ExternalModule m : external) {
+				if(module.equals(m.id)) {
+					return m;
+				}
+			}
+		}
+		return null;
+	}
+
+	/*
+	 * The groups that give access to an external module, as ids.  Always includes Admin, so an administrator
+	 * can always reach the module's settings
+	 */
+	public static int[] groupIds(List<String> groups) {
+		List<Integer> ids = new ArrayList<>();
+		if(groups != null) {
+			for(String g : groups) {
+				int id = Authorise.getGroupId(g);
+				if(id > 0 && !ids.contains(id)) {
+					ids.add(id);
+				}
+			}
+		}
+		if(!ids.contains(Authorise.ADMIN_ID)) {
+			ids.add(0, Authorise.ADMIN_ID);
+		}
+		int[] out = new int[ids.size()];
+		for(int i = 0; i < out.length; i++) {
+			out[i] = ids.get(i);
+		}
+		return out;
+	}
+
+	/*
+	 * Core modules then external modules, in menu order, to the groups that give access to each
+	 */
+	private static Map<String, int[]> modules(List<ExternalModule> external) {
+		if(external == null || external.isEmpty()) {
+			return MODULES;
+		}
+		Map<String, int[]> all = new LinkedHashMap<>(MODULES);
+		for(ExternalModule m : external) {
+			if(!all.containsKey(m.id)) {
+				all.put(m.id, groupIds(m.groups));
+			}
+		}
+		return all;
 	}
 
 	// Where a user starts when they have not chosen, the first of these they can use
 	private static final String [] DEFAULT_START = {ADMIN, ANALYSIS, WEBFORMS};
 
 	public static boolean isModule(String name) {
-		return name != null && MODULES.containsKey(name);
+		return isModule(name, null);
+	}
+
+	public static boolean isModule(String name, List<ExternalModule> external) {
+		return name != null && modules(external).containsKey(name);
 	}
 
 	public static List<String> names() {
-		return new ArrayList<>(MODULES.keySet());
+		return names(null);
+	}
+
+	public static List<String> names(List<ExternalModule> external) {
+		return new ArrayList<>(modules(external).keySet());
 	}
 
 	/*
 	 * True if the user's security groups give access to the module
 	 */
 	public static boolean allowed(String module, List<UserGroup> groups) {
-		int [] needs = MODULES.get(module);
+		return allowed(module, groups, null);
+	}
+
+	public static boolean allowed(String module, List<UserGroup> groups, List<ExternalModule> external) {
+		int [] needs = modules(external).get(module);
 		if(needs == null) {
 			return false;
 		}
@@ -151,19 +233,24 @@ public class SmapModules {
 	 * The values are normalised: hidden modules stored as a list in menu order, an empty start module as null
 	 */
 	public static void check(User u, ResourceBundle localisation) throws ApplicationException {
+		check(u, localisation, null);
+	}
 
+	public static void check(User u, ResourceBundle localisation, List<ExternalModule> external) throws ApplicationException {
+
+		Map<String, int[]> modules = modules(external);
 		List<String> hidden = parse(u.hidden_modules);
 		for(String m : hidden) {
-			if(!isModule(m)) {
+			if(!modules.containsKey(m)) {
 				throw new ApplicationException(localisation.getString("mod_unknown")
-						.replace("%s1", GeneralUtilityMethods.getSafeText(m, true)).replace("%s2", String.join(", ", names())));
+						.replace("%s1", GeneralUtilityMethods.getSafeText(m, true)).replace("%s2", String.join(", ", names(external))));
 			}
 		}
 		if(hidden.contains(ADMIN) && hasGroup(u.groups, Authorise.ADMIN_ID)) {
 			throw new ApplicationException(localisation.getString("mod_admin_hidden"));
 		}
 		List<String> ordered = new ArrayList<>();
-		for(String m : MODULES.keySet()) {
+		for(String m : modules.keySet()) {
 			if(hidden.contains(m)) {
 				ordered.add(m);
 			}
@@ -173,10 +260,10 @@ public class SmapModules {
 		String start = u.start_module == null ? "" : u.start_module.trim().toLowerCase();
 		if(start.length() == 0) {
 			u.start_module = null;
-		} else if(!isModule(start)) {
+		} else if(!modules.containsKey(start)) {
 			throw new ApplicationException(localisation.getString("mod_unknown")
-					.replace("%s1", GeneralUtilityMethods.getSafeText(start, true)).replace("%s2", String.join(", ", names())));
-		} else if(!allowed(start, u.groups)) {
+					.replace("%s1", GeneralUtilityMethods.getSafeText(start, true)).replace("%s2", String.join(", ", names(external))));
+		} else if(!allowed(start, u.groups, external)) {
 			throw new ApplicationException(localisation.getString("mod_start_group").replace("%s1", start));
 		} else if(ordered.contains(start)) {
 			throw new ApplicationException(localisation.getString("mod_start_hidden").replace("%s1", start));
@@ -191,8 +278,23 @@ public class SmapModules {
 	 * they can use.  Null if there is none.
 	 */
 	public static String landing(String startModule, String hiddenModules, List<UserGroup> groups) {
+		return landing(startModule, hiddenModules, groups, null);
+	}
+
+	/*
+	 * External modules are started in only while they are running
+	 */
+	public static String landing(String startModule, String hiddenModules, List<UserGroup> groups, List<ExternalModule> external) {
+		List<ExternalModule> running = new ArrayList<>();
+		if(external != null) {
+			for(ExternalModule m : external) {
+				if(m.running) {
+					running.add(m);
+				}
+			}
+		}
 		List<String> hidden = parse(hiddenModules);
-		if(startModule != null && isModule(startModule) && allowed(startModule, groups) && !hidden.contains(startModule)) {
+		if(startModule != null && isModule(startModule, running) && allowed(startModule, groups, running) && !hidden.contains(startModule)) {
 			return startModule;
 		}
 		for(String m : DEFAULT_START) {
@@ -200,8 +302,8 @@ public class SmapModules {
 				return m;
 			}
 		}
-		for(String m : MODULES.keySet()) {
-			if(allowed(m, groups) && !hidden.contains(m)) {
+		for(String m : names(running)) {
+			if(allowed(m, groups, running) && !hidden.contains(m)) {
 				return m;
 			}
 		}

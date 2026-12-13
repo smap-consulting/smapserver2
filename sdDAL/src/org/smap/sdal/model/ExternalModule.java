@@ -28,6 +28,8 @@ public class ExternalModule {
 	public String name;
 	public String version;
 	public String home;					// Page the Modules menu opens, relative to /module/<id>/
-	public ArrayList<String> groups;	// Security groups that can open the module
+	public ArrayList<String> groups;	// Security groups that can open the module.  Admin is always included
+	public int[] groupIds;				// The same groups as ids, set when listed for the client
+	public boolean running;
 	public String url;					// Set when the module is listed for a user
 }

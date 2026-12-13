@@ -1,6 +1,7 @@
 package org.smap.sdal.managers;
 
 import org.smap.sdal.constants.SmapModules;
+import org.smap.sdal.model.ExternalModule;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -283,8 +284,9 @@ public class UserManager {
 			}
 
 			// The module the user starts in after logging on
-			user.landing_module = SmapModules.landing(user.start_module, user.hidden_modules, user.groups);
-			user.landing_page = SmapModules.page(user.landing_module);
+			ArrayList<ExternalModule> externalModules = new ModuleManager().getAll(sd);
+			user.landing_module = SmapModules.landing(user.start_module, user.hidden_modules, user.groups, externalModules);
+			user.landing_page = SmapModules.page(user.landing_module, externalModules);
 
 			/*
 			 * Get the projects that the user belongs to
@@ -547,7 +549,7 @@ public class UserManager {
 		try {
 			PasswordManager pwm = new PasswordManager(sd, localisation.getLocale(), localisation, userIdent, serverName);	// For new users use the ident of the user creating this user
 			pwm.checkStrength(u.password);
-			SmapModules.check(u, localisation);		// Hidden and start modules
+			SmapModules.check(u, localisation, new ModuleManager().getAll(sd));		// Hidden and start modules
 
 			String language = u.language;
 			if(language == null || language.trim().length() == 0) {
@@ -966,13 +968,13 @@ public class UserManager {
 				// restores saved settings, which must not stop the switch, so settings that no longer pass are dropped
 				if(isSwitch) {
 					try {
-						SmapModules.check(u, localisation);
+						SmapModules.check(u, localisation, new ModuleManager().getAll(sd));
 					} catch (ApplicationException e) {
 						u.hidden_modules = null;
 						u.start_module = null;
 					}
 				} else {
-					SmapModules.check(u, localisation);
+					SmapModules.check(u, localisation, new ModuleManager().getAll(sd));
 				}
 
 				// Update the saved settings for this user
