@@ -378,9 +378,13 @@ public class RecordBuilder {
 			if("int".equals(type)) {
 				try {
 					d = new BigDecimal(d.toBigIntegerExact());
-					d.longValueExact();
 				} catch (ArithmeticException e) {
 					throw new ValueException(localisation.getString("ing_not_whole").replace("%s1", raw));
+				}
+				try {
+					d.intValueExact();		// Whole number questions are stored as integers
+				} catch (ArithmeticException e) {
+					throw new ValueException(localisation.getString("ing_int_range").replace("%s1", raw));
 				}
 			}
 			if(f.min != null && d.compareTo(BigDecimal.valueOf(f.min)) < 0) {
