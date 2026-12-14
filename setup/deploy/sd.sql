@@ -1049,3 +1049,11 @@ alter table record_user add column if not exists via_role text;
 -- Modules an administrator has hidden from a user's Modules menu, and the module the user starts in after logging on
 alter table users add column if not exists hidden_modules text;
 alter table users add column if not exists start_module text;
+
+-- Unreviewed conflicts, for the operational issues report.  Few rows, so the report does not read every event of each table
+create index concurrently if not exists idx_record_event_conflict on record_event (table_name) where event = 'conflict' and status = 'unresolved';
+
+-- Operational issues report.  Each finds a few rare rows among millions without reading the rest
+create index concurrently if not exists idx_log_issue on log (log_time) where event = 'notification error' or (event = 'case management' and user_ident = 'alert');
+create index concurrently if not exists idx_ue_error on upload_event (upload_time) where status = 'error' or db_status = 'error';
+create index concurrently if not exists idx_assignments_open on assignments (assignee) where status in ('new', 'accepted', 'error');

@@ -287,6 +287,7 @@ create TABLE log (
 	ref text					-- What the entry is about, e.g. notification:12, so a problem can be traced to its setting
 	);
 CREATE INDEX log_time_key ON log(log_time);
+create index idx_log_issue on log (log_time) where event = 'notification error' or (event = 'case management' and user_ident = 'alert');
 ALTER TABLE log OWNER TO ws;
 
 -- Log table archive
@@ -815,6 +816,7 @@ CREATE TABLE upload_event (
 	);
 create index idx_ue_ident on upload_event(user_name);
 create index idx_ue_upload_time on upload_event (upload_time);
+create index idx_ue_error on upload_event (upload_time) where status = 'error' or db_status = 'error';
 create index idx_ue_processed_time on upload_event (processed_time);
 CREATE INDEX idx_ue_pending ON upload_event (results_db_applied, queued, incomplete, ue_id);
 -- Monitor totals by project.  p_id and db_status are equality filters, leaving the index
@@ -964,6 +966,7 @@ CREATE TABLE record_event (
 CREATE INDEX record_event_key ON record_event(key);
 create index idx_record_event_table_name on record_event (table_name);
 create unique index if not exists record_event_ses_message_id_idx on record_event(ses_message_id) where ses_message_id is not null;
+create index idx_record_event_conflict on record_event (table_name) where event = 'conflict' and status = 'unresolved';
 ALTER TABLE record_event OWNER TO ws;
 
 
@@ -1386,6 +1389,7 @@ CREATE TABLE public.assignments (
 CREATE INDEX assignments_status ON assignments(status);
 create index idx_assignments_task_id on assignments (task_id);
 create index assignments_assignee on assignments(assignee);
+create index idx_assignments_open on assignments (assignee) where status in ('new', 'accepted', 'error');
 ALTER TABLE public.assignments OWNER TO ws;
 
 -- Denormalised index of records a user owns (case) or can reference (read only)

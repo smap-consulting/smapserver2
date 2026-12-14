@@ -171,7 +171,8 @@ public class IssuesManager {
 				+ "join survey s on s.s_id = l.s_id "
 				+ "join project p on p.id = s.p_id "
 				+ "where l.log_time > now() - interval '" + PERIOD + "' "
-				+ "and (l.event = ? or (l.event = ? and l.user_ident = 'alert')) "
+				+ "and (l.event = '" + LogManager.NOTIFICATION_ERROR + "' "		// Literals, so the partial index idx_log_issue is used
+				+ "  or (l.event = '" + LogManager.CASE_MANAGEMENT + "' and l.user_ident = 'alert')) "
 				+ "and l.s_id in (" + USER_SURVEYS + ") "
 				+ "group by l.event, l.s_id, l.ref, s.display_name, p.id, p.name, case when l.ref is null then l.note end "
 				+ "order by max(l.log_time) desc "
@@ -181,8 +182,6 @@ public class IssuesManager {
 			int idx = 1;
 			pstmt.setString(idx++, tz);
 			pstmt.setString(idx++, tz);
-			pstmt.setString(idx++, LogManager.NOTIFICATION_ERROR);
-			pstmt.setString(idx++, LogManager.CASE_MANAGEMENT);
 			pstmt.setString(idx++, user);
 			ResultSet rs = pstmt.executeQuery();
 			while (rs.next()) {
