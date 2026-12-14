@@ -756,6 +756,7 @@ insert into groups(id,name) values(11,'manage tasks');
 insert into groups(id,name) values(14,'console admin');
 insert into groups(id,name) values(15,'mcp access');
 insert into groups(id,name) values(16,'dpo');
+insert into groups(id,name) values(17,'template data submit');
 
 insert into user_group (u_id, g_id) values (1, 1);
 insert into user_group (u_id, g_id) values (1, 2);
@@ -817,7 +818,8 @@ CREATE TABLE upload_event (
 	restore boolean default false,
 	submission_type text,	-- SMS or Form (default)
 	payload text,			-- SMS details, in future XML submission details
-	worker_host text		-- Hostname of the server that processed this submission
+	worker_host text,		-- Hostname of the server that processed this submission
+	report_upload_id integer	-- Report file this record came from (Ingest module)
 	);
 create index idx_ue_ident on upload_event(user_name);
 create index idx_ue_upload_time on upload_event (upload_time);
@@ -2712,3 +2714,50 @@ CREATE TABLE module (
 	registered_ts TIMESTAMP WITH TIME ZONE
 	);
 ALTER TABLE module OWNER TO ws;
+
+-- Ingest module: report files (xlsx, csv, pdf form fields) mapped to surveys and submitted as records
+DROP SEQUENCE IF EXISTS report_mapping_seq CASCADE;
+CREATE SEQUENCE report_mapping_seq START 1;
+ALTER SEQUENCE report_mapping_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS report_mapping CASCADE;
+CREATE TABLE report_mapping (
+	id integer DEFAULT NEXTVAL('report_mapping_seq') CONSTRAINT pk_report_mapping PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text,
+	file_type text,				-- xlsx, csv or pdf
+	version integer default 1,	-- Incremented on each change
+	definition text,			-- JSON: identification rules, file values, targets
+	active boolean default true,
+	changed_by text,
+	changed_ts TIMESTAMP WITH TIME ZONE
+	);
+CREATE UNIQUE INDEX report_mapping_name ON report_mapping(o_id, name);
+ALTER TABLE report_mapping OWNER TO ws;
+
+DROP SEQUENCE IF EXISTS report_upload_seq CASCADE;
+CREATE SEQUENCE report_upload_seq START 1;
+ALTER SEQUENCE report_upload_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS report_upload CASCADE;
+CREATE TABLE report_upload (
+	id integer DEFAULT NEXTVAL('report_upload_seq') CONSTRAINT pk_report_upload PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	mapping_id integer,			-- Mapping chosen or identified; null until identified
+	mapping_version integer,
+	mapping_snapshot text,		-- JSON copy of the mapping as used
+	source text,				-- upload or email
+	user_name text,
+	file_name text,				-- Name of the file as received
+	file_path text,				-- Where the file is stored
+	upload_time TIMESTAMP WITH TIME ZONE,
+	status text,				-- queued, processing, applying, success, failed
+	errors text,				-- JSON array of row / column / message
+	created integer default 0,
+	updated integer default 0,
+	processed_time TIMESTAMP WITH TIME ZONE,
+	worker_host text
+	);
+CREATE INDEX report_upload_status ON report_upload(status);
+CREATE INDEX report_upload_org ON report_upload(o_id, upload_time);
+ALTER TABLE report_upload OWNER TO ws;

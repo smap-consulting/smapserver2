@@ -73,6 +73,7 @@ public class LogManager {
 	public static String EXPIRED = "expired";
 	public static String GENERATE_REPORT_VIEW = "generate report view";
 	public static String INSTANCE_VIEW = "Access instance data for a task";
+	public static String INGEST = "ingest";			// Report mappings and files of the Ingest module
 	public static String LIMIT = "limit";
 	public static String MAILOUT = "mailout";
 	public static String MAPBOX_REQUEST = "Mapbox Request";
