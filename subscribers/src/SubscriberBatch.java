@@ -892,12 +892,16 @@ public class SubscriberBatch {
 	}
 
 	/*
-	 * Archive and remove log entries and user trails older than the server keeps them
+	 * Archive and remove log entries, user trails and report files older than the server keeps them
 	 */
 	private void applyLogRetention(Connection sd, ResourceBundle localisation) {
 		try {
 			ServerData sdata = new ServerManager().getServer(sd, localisation);
 			new LogRetentionManager().apply(sd, sdata);
+			int reports = new org.smap.sdal.ingest.ReportUploadManager().purgeFiles(sd, sdata.keep_report_days);
+			if(reports > 0) {
+				log.info("Report retention: " + reports + " report files removed");
+			}
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 		}

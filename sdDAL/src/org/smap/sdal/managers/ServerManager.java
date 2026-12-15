@@ -125,13 +125,15 @@ public class ServerManager {
 				+ "keep_log_days = ?, "
 				+ "keep_view_log_days = ?, "
 				+ "keep_log_archive_years = ?, "
-				+ "keep_trail_days = ?";
+				+ "keep_trail_days = ?, "
+				+ "keep_report_days = ?";
 
 		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
 			pstmt.setInt(1, data.keep_log_days);
 			pstmt.setInt(2, data.keep_view_log_days);
 			pstmt.setInt(3, data.keep_log_archive_years);
 			pstmt.setInt(4, data.keep_trail_days);
+			pstmt.setInt(5, data.keep_report_days);
 			log.info("Update log retention by " + userIdent + ": " + pstmt.toString());
 			pstmt.executeUpdate();
 		}
@@ -167,6 +169,7 @@ public class ServerManager {
 				+ "coalesce(keep_view_log_days, 100) as keep_view_log_days,"
 				+ "coalesce(keep_log_archive_years, 7) as keep_log_archive_years,"
 				+ "coalesce(keep_trail_days, 100) as keep_trail_days,"
+				+ "coalesce(keep_report_days, 365) as keep_report_days,"
 				+ "css,"
 				+ "email_type,"
 				+ "sec_mgr_del,"
@@ -221,6 +224,7 @@ public class ServerManager {
 				data.keep_view_log_days = rs.getInt("keep_view_log_days");
 				data.keep_log_archive_years = rs.getInt("keep_log_archive_years");
 				data.keep_trail_days = rs.getInt("keep_trail_days");
+				data.keep_report_days = rs.getInt("keep_report_days");
 				data.css = rs.getString("css");
 				data.email_type = rs.getString("email_type");
 				data.sec_mgr_del = rs.getBoolean("sec_mgr_del");

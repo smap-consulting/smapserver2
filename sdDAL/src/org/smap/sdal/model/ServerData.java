@@ -29,6 +29,7 @@ public class ServerData {
 	public int keep_view_log_days = 100;	// Days views and other routine entries stay before they are archived
 	public int keep_log_archive_years = 7;	// Years archived log entries are kept, 0 for ever
 	public int keep_trail_days = 100;		// Days user trail points are kept
+	public int keep_report_days = 365;		// Days report files sent to the Ingest module are kept, 0 for ever
 	public String css;
 	public boolean sec_mgr_del;
 	public String turnstile_site_key;
@@ -70,6 +71,9 @@ public class ServerData {
 				|| keep_trail_days < 1 || keep_trail_days > 3650
 				|| keep_log_archive_years < 0 || keep_log_archive_years > 100) {
 			return "log_keep_range";
+		}
+		if(keep_report_days < 0 || keep_report_days > 3650) {
+			return "ing_keep_range";
 		}
 		if(keep_log_days < keep_view_log_days) {
 			return "log_keep_order";

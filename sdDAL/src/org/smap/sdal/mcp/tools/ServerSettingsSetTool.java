@@ -98,7 +98,10 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 				"keep_log_archive_years", property("integer",
 						"Optional. Years archived log entries are kept before they are deleted, 0 for ever."),
 				"keep_trail_days", property("integer",
-						"Optional. Days user trail points are kept, 1 to 3650."));
+						"Optional. Days user trail points are kept, 1 to 3650."),
+				"keep_report_days", property("integer",
+						"Optional. Days report files sent to the Ingest module are kept, 0 for ever, up to 3650. "
+								+ "The record of each upload stays."));
 	}
 
 	@Override
@@ -110,7 +113,7 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 		boolean named = false;
 		for(String key : new String[] { "api_rate_per_minute", "api_max_records",
 				"password_strength", "keep_erased_days", "keep_audit_years", "keep_log_days",
-				"keep_view_log_days", "keep_log_archive_years", "keep_trail_days" }) {
+				"keep_view_log_days", "keep_log_archive_years", "keep_trail_days", "keep_report_days" }) {
 			if(arguments.get(key) != null) {
 				named = true;
 				break;
@@ -131,6 +134,7 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 		logKeep.keep_view_log_days = intArg(arguments, "keep_view_log_days", s.keep_view_log_days);
 		logKeep.keep_log_archive_years = intArg(arguments, "keep_log_archive_years", s.keep_log_archive_years);
 		logKeep.keep_trail_days = intArg(arguments, "keep_trail_days", s.keep_trail_days);
+		logKeep.keep_report_days = intArg(arguments, "keep_report_days", s.keep_report_days);
 		String logKeepError = logKeep.checkLogRetention();
 		if(logKeepError != null) {
 			return new MCPToolResult(ctx.localisation.getString(logKeepError), true);
@@ -183,6 +187,7 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 		previous.put("keep_view_log_days", s.keep_view_log_days);
 		previous.put("keep_log_archive_years", s.keep_log_archive_years);
 		previous.put("keep_trail_days", s.keep_trail_days);
+		previous.put("keep_report_days", s.keep_report_days);
 
 		sm.updateOperationalLimits(ctx.sd, rate, maxRecords, strength, keepDays, keepAuditYears, ctx.user);
 		sm.updateLogRetention(ctx.sd, logKeep, ctx.user);
@@ -202,6 +207,7 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 		data.put("keep_view_log_days", logKeep.keep_view_log_days);
 		data.put("keep_log_archive_years", logKeep.keep_log_archive_years);
 		data.put("keep_trail_days", logKeep.keep_trail_days);
+		data.put("keep_report_days", logKeep.keep_report_days);
 		data.put("previous", previous);
 
 		StringBuilder text = new StringBuilder("Changed, for everybody on this server.");
@@ -245,6 +251,14 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 			}
 		}
 		appendChange(text, "user trail points kept", s.keep_trail_days, logKeep.keep_trail_days, "day(s)");
+		if(logKeep.keep_report_days != s.keep_report_days) {
+			text.append("\n- report files kept: ").append(describeDays(s.keep_report_days))
+					.append(" to ").append(describeDays(logKeep.keep_report_days));
+			if(logKeep.keep_report_days > 0 && (s.keep_report_days == 0
+					|| logKeep.keep_report_days < s.keep_report_days)) {
+				text.append(" - any already older than that are deleted at the next daily run");
+			}
+		}
 		text.append("\n\nKeys, passwords, the stylesheet and the MCP settings are unchanged and "
 				+ "cannot be changed from here.");
 
@@ -262,6 +276,10 @@ public class ServerSettingsSetTool extends AbstractMcpTool {
 
 	private String describeYears(int years) {
 		return years == 0 ? "for ever" : years + " year(s)";
+	}
+
+	private String describeDays(int days) {
+		return days == 0 ? "for ever" : days + " day(s)";
 	}
 
 	private String describeLimit(int v, String unit) {

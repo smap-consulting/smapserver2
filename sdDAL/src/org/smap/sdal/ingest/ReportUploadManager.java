@@ -26,6 +26,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.UUID;
+import java.util.logging.Logger;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -35,10 +36,14 @@ import com.google.gson.reflect.TypeToken;
  */
 public class ReportUploadManager {
 
+	private static Logger log = Logger.getLogger(ReportUploadManager.class.getName());
+
 	public static final String SOURCE_UPLOAD = "upload";
 	public static final String SOURCE_EMAIL = "email";
 
 	public static final int MAX_LIST = 500;
+	private static final String FOLDER = "uploadedReports";
+	private static final int PURGE_BATCH = 500;
 
 	/*
 	 * A report file.  errors is only set when a single file is asked for
@@ -59,6 +64,7 @@ public class ReportUploadManager {
 		public int updated;
 		public int errorCount;
 		public ArrayList<IngestResult.IngestError> errors;
+		public boolean fileKept;		// False once the file has gone, see purgeFiles
 		public transient String filePath;
 	}
 
@@ -79,7 +85,65 @@ public class ReportUploadManager {
 	 * Where a file is kept.  The name it was sent with is only recorded, never used in the path
 	 */
 	public static File newFilePath(String basePath, int oId, String fileType) {
-		return new File(basePath + "/uploadedReports/" + oId + "/" + UUID.randomUUID() + "." + fileType);
+		return new File(orgFolder(basePath, oId), UUID.randomUUID() + "." + fileType);
+	}
+
+	/*
+	 * The folder holding an organisation's report files, removed with the organisation
+	 */
+	public static File orgFolder(String basePath, int oId) {
+		return new File(basePath + "/" + FOLDER + "/" + oId);
+	}
+
+	/*
+	 * Delete the files of finished uploads sent more than keepDays ago, never when keepDays is 0.
+	 * The record of each upload stays, without its file.  Returns the number of files removed
+	 */
+	public int purgeFiles(Connection sd, int keepDays) throws SQLException {
+		if(keepDays <= 0) {
+			return 0;
+		}
+		String sqlGet = "select id, file_path from report_upload "
+				+ "where file_path is not null "
+				+ "and status in ('success', 'failed') "
+				+ "and upload_time < now() - make_interval(days => ?) "
+				+ "and id > ? "
+				+ "order by id limit " + PURGE_BATCH;
+		String sqlClear = "update report_upload set file_path = null where id = ?";
+
+		int count = 0;
+		int lastId = 0;
+		try (PreparedStatement pstmtGet = sd.prepareStatement(sqlGet);
+				PreparedStatement pstmtClear = sd.prepareStatement(sqlClear)) {
+			int rows;
+			do {
+				rows = 0;
+				pstmtGet.setInt(1, keepDays);
+				pstmtGet.setInt(2, lastId);
+				ResultSet rs = pstmtGet.executeQuery();
+				while(rs.next()) {
+					rows++;
+					lastId = rs.getInt("id");
+					File f = new File(rs.getString("file_path"));
+					if(f.exists() && !(inReportFolder(f) && f.delete())) {
+						log.info("Report file not removed: " + lastId);
+						continue;
+					}
+					pstmtClear.setInt(1, lastId);
+					pstmtClear.executeUpdate();
+					count++;
+				}
+			} while(rows >= PURGE_BATCH);
+		}
+		return count;
+	}
+
+	/*
+	 * Only files in an organisation's report folder are deleted
+	 */
+	private boolean inReportFolder(File f) {
+		File orgDir = f.getParentFile();
+		return orgDir != null && orgDir.getParentFile() != null && FOLDER.equals(orgDir.getParentFile().getName());
 	}
 
 	/*
@@ -165,6 +229,7 @@ public class ReportUploadManager {
 		u.fileName = rs.getString("file_name");
 		u.fileType = ReportFileReader.getFileType(u.fileName);
 		u.filePath = rs.getString("file_path");
+		u.fileKept = u.filePath != null;
 		u.uploadTime = rs.getString("upload_time");
 		u.processedTime = rs.getString("processed_time");
 		u.status = rs.getString("status");

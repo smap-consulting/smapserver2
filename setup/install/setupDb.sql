@@ -132,6 +132,7 @@ create TABLE server (
 	keep_view_log_days integer default 100,		-- Days views and other routine entries stay before they are archived
 	keep_log_archive_years integer default 7,	-- Years archived log entries are kept, 0 for ever
 	keep_trail_days integer default 100,		-- Days user trail points are kept
+	keep_report_days integer default 365,		-- Days report files sent to the Ingest module are kept, 0 for ever
 	billing_enabled boolean default false,
 	css text,
 	password_strength decimal default 25.0,			-- Minimum entropy in bits, rejects admin / admin

@@ -9,6 +9,9 @@
 //   pdf        a fillable pdf whose fields are numbered {n}: a record for each number that is filled in
 //   dryrun     /ingest/test reports what a file would do and writes nothing
 //   files      the uploads list, an upload's errors, the file download and a request without the ajax header
+//   submitter  run by the ingest-submit test as a Template Data Submit user (not an administrator): mappings are
+//              names only and cannot be read, changed or tested, files are sent and applied, only the user's own
+//              uploads are listed or can be opened, and the page has no Mappings tab
 const API = '/surveyKPI/ingest';
 const site = label => 'ing-' + CONFIG.run + '-' + label;
 const send = (method, url, body) => fetch(url, { method, headers: body instanceof FormData ? H
@@ -222,6 +225,48 @@ if (CONFIG.part === 'files') {
 	const bad = await send('POST', API + '/uploads', (() => { const d = new FormData(); d.append('file', new Blob(['x']), 'x.exe'); return d; })());
 	check('other file types refused', bad.status === 400, bad.status);
 	check('unknown upload not found', (await fetch(API + '/uploads/999999999', { cache: 'no-store' })).status === 404);
+}
+
+if (CONFIG.part === 'submitter') {
+	const tab = document.querySelector('#ing_tab_mappings');
+	check('no Mappings tab', !tab || !tab.offsetParent, tab && tab.offsetParent ? 'shown' : '');
+	const mappings = await getJson(API + '/mappings');
+	const csvMap = mappings.find(m => m.name === 'Ingest test csv');
+	check('mappings listed by name', !!csvMap, mappings.map(m => m.name).join(', '));
+	check('mapping definitions not sent', mappings.every(m => !m.definition && !m.changedBy), '');
+	// Unknown ids, so nothing changes if any of these were wrongly allowed
+	const body = 'mapping=' + encodeURIComponent(JSON.stringify({ name: 'x', fileType: 'csv', active: false, definition: {} }));
+	const refused = {
+		'read a mapping': await fetch(API + '/mappings/' + (csvMap ? csvMap.id : 1), { cache: 'no-store' }),
+		'create a mapping': await send('POST', API + '/mappings', body),
+		'change a mapping': await send('PUT', API + '/mappings/999999999', body),
+		'delete a mapping': await send('DELETE', API + '/mappings/999999999'),
+		'test a file': await send('POST', API + '/test', (() => { const d = new FormData(); d.append('file', csv([['a'], ['b']]), 'x.csv'); return d; })())
+	};
+	for (const [what, r] of Object.entries(refused)) check(what + ' refused', r.status === 403, r.status);
+
+	const good = await upload('submitter.csv', csv([['Ingest test site', 'Date', 'Count', 'Status'],
+		[site('S1'), '2026-10-01', '3', 'open']]), csvMap && csvMap.id);
+	const g = good.upload;
+	check('file applied', g && g.status === 'success' && g.created === 1, g ? g.status + ' ' + g.created + ' ' + errorsText(g) : (good.status || '') + ' ' + (good.text || '').slice(0, 120));
+	const bad = await upload('submitter-bad.csv', csv([['Ingest test site', 'Date', 'Count', 'Status'], [site('S2'), '', 'many', '']]), csvMap && csvMap.id);
+	const b = bad.upload;
+	check('failed file shows its errors', b && b.status === 'failed' && (b.errors || []).some(e => e.column === 'Count'), b ? b.status + ' ' + errorsText(b) : '');
+
+	const list = await getJson(API + '/uploads?limit=500');
+	const ids = list.map(u => u.id);
+	check('own uploads listed', [good.id, bad.id].every(id => ids.includes(id)), ids.slice(0, 5).join(', '));
+	check('only own uploads listed', list.every(u => u.user === CONFIG.user), [...new Set(list.map(u => u.user))].join(', '));
+	// Every other upload before this user's last is someone else's (the ingest test's, which runs first): not found
+	const others = [];
+	for (let id = Math.max(1, bad.id - 40); id < bad.id; id++) if (!ids.includes(id)) others.push(id);
+	const seen = [];
+	for (const id of others) {
+		const r = await fetch(API + '/uploads/' + id, { cache: 'no-store' });
+		const f = await fetch(API + '/uploads/' + id + '/file', { cache: 'no-store' });
+		if (r.status !== 404 || f.status !== 404) seen.push(id + ':' + r.status + '/' + f.status);
+	}
+	check("others' uploads not found", others.length > 0 && seen.length === 0, others.length + ' tried ' + seen.join(', '));
 }
 
 return finish();

@@ -1,0 +1,90 @@
+{
+  "name": "ingest-submit",
+  "group": "ingest",
+  "description": "Report ingestion as a Template Data Submit user (Ingest module, petro branch, 27.01). Run it after the ingest test, logged in as a user who is in the Template Data Submit security group and not an administrator, with access to the project of the survey 'Ingest test'. Covers: no Mappings tab; mappings listed by name without their definitions; reading, creating, changing, deleting and testing mappings refused (403, unknown ids so nothing changes); a csv sent and applied (1 record created); a failed file shows its errors; only the user's own uploads are listed; other users' uploads and their files are not found. Enumerators (no access) are not covered. Keeps what each run makes: 1 record in 'Ingest test' and 2 uploads, 1 of them failed.",
+  "kind": "cm",
+  "harness": "ingest.js",
+  "page": "/app/ingest.html",
+  "prefix": "ing",
+  "parts": [
+    "submitter"
+  ],
+  "surveys": {
+    "first": {
+      "name": "Ingest test",
+      "choices": {
+        "ing_status": [
+          {
+            "value": "open",
+            "label": "Open"
+          },
+          {
+            "value": "closed",
+            "label": "Closed"
+          }
+        ]
+      },
+      "questions": [
+        {
+          "type": "text",
+          "name": "site",
+          "label": "Site"
+        },
+        {
+          "type": "date",
+          "name": "visit_date",
+          "label": "Visit date"
+        },
+        {
+          "type": "integer",
+          "name": "count",
+          "label": "Count"
+        },
+        {
+          "type": "select_one ing_status",
+          "name": "status",
+          "label": "Status"
+        },
+        {
+          "type": "text",
+          "name": "notes",
+          "label": "Notes"
+        },
+        {
+          "type": "begin repeat",
+          "name": "items",
+          "label": "Items"
+        },
+        {
+          "type": "text",
+          "name": "item",
+          "label": "Item"
+        },
+        {
+          "type": "end repeat",
+          "name": ""
+        }
+      ]
+    },
+    "second": {
+      "name": "Ingest test second",
+      "questions": [
+        {
+          "type": "text",
+          "name": "site",
+          "label": "Site"
+        },
+        {
+          "type": "decimal",
+          "name": "reading",
+          "label": "Reading"
+        },
+        {
+          "type": "text",
+          "name": "region",
+          "label": "Region"
+        }
+      ]
+    }
+  }
+}

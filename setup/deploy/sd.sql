@@ -1404,3 +1404,4 @@ CREATE INDEX IF NOT EXISTS report_upload_org ON report_upload(o_id, upload_time)
 ALTER TABLE report_upload OWNER TO ws;
 
 alter table upload_event add column if not exists report_upload_id integer;	-- Report file this record came from
+alter table server add column if not exists keep_report_days integer default 365;	-- Days report files are kept, 0 for ever

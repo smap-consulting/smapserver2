@@ -1548,7 +1548,14 @@ public class OrganisationList extends Application {
 					FileUtils.deleteDirectory(folder);
 				} catch (IOException e) {
 					log.info("Error deleting organisation folder:" + fileFolder + " : " + e.getMessage());
-				}	    
+				}
+
+				// Report files sent to the Ingest module
+				try {
+					FileUtils.deleteDirectory(org.smap.sdal.ingest.ReportUploadManager.orgFolder(basePath, o.id));
+				} catch (IOException e) {
+					log.info("Error deleting report files of organisation " + o.id + " : " + e.getMessage());
+				}
 			}
 			
 			response = Response.ok().build();
