@@ -136,7 +136,7 @@ public class ReportIngest extends Application {
 					m.changedBy = null;
 				}
 			}
-			response = Response.ok(mm.toJson(mappings)).build();
+			response = noStore(Response.ok(mm.toJson(mappings)));
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Error", e);
 			response = serverError(sd, request);
@@ -163,10 +163,10 @@ public class ReportIngest extends Application {
 			ReportMappingManager mm = new ReportMappingManager(localisation);
 			ReportMapping m = mm.getMapping(sd, oId, id);
 			if(m == null) {
-				response = Response.status(Response.Status.NOT_FOUND).build();
+				response = noStore(Response.status(Response.Status.NOT_FOUND));
 			} else {
 				m.problems = mm.validate(sd, oId, m);
-				response = Response.ok(mm.toJson(m)).build();
+				response = noStore(Response.ok(mm.toJson(m)));
 			}
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Error", e);
@@ -498,7 +498,7 @@ public class ReportIngest extends Application {
 			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, user);
 			ArrayList<ReportUploadManager.ReportUpload> uploads = new ReportUploadManager().getUploads(sd, oId,
 					uploadsOf(sd, user), limit);
-			response = Response.ok(new ReportMappingManager(localisation).toJson(uploads)).build();
+			response = noStore(Response.ok(new ReportMappingManager(localisation).toJson(uploads)));
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Error", e);
 			response = serverError(sd, request);
@@ -528,9 +528,9 @@ public class ReportIngest extends Application {
 			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, user);
 			ReportUploadManager.ReportUpload u = new ReportUploadManager().getUpload(sd, oId, uploadsOf(sd, user), id);
 			if(u == null) {
-				response = Response.status(Response.Status.NOT_FOUND).build();
+				response = noStore(Response.status(Response.Status.NOT_FOUND));
 			} else {
-				response = Response.ok(new ReportMappingManager(localisation).toJson(u)).build();
+				response = noStore(Response.ok(new ReportMappingManager(localisation).toJson(u)));
 			}
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Error", e);
@@ -560,7 +560,7 @@ public class ReportIngest extends Application {
 			ReportUploadManager.ReportUpload u = new ReportUploadManager().getUpload(sd, oId, uploadsOf(sd, user), id);
 			File f = u == null || u.filePath == null ? null : new File(u.filePath);
 			if(f == null || !f.isFile()) {
-				response = Response.status(Response.Status.NOT_FOUND).build();
+				response = noStore(Response.status(Response.Status.NOT_FOUND));
 			} else {
 				String name = u.fileName == null ? "report" : u.fileName;
 				String ascii = name.replaceAll("[^A-Za-z0-9._ -]", "_");
@@ -568,6 +568,7 @@ public class ReportIngest extends Application {
 						.header("Content-Disposition", "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''"
 								+ java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"))
 						.header("X-Content-Type-Options", "nosniff")
+						.header("Cache-Control", "no-store")
 						.build();
 			}
 		} catch (Exception e) {
@@ -584,6 +585,13 @@ public class ReportIngest extends Application {
 	 */
 	private String uploadsOf(Connection sd, String user) throws SQLException {
 		return GeneralUtilityMethods.hasSecurityGroup(sd, user, Authorise.ADMIN_ID) ? null : user;
+	}
+
+	/*
+	 * Uploads change state as they are applied, and mappings as they are edited, so neither is kept by the browser
+	 */
+	private Response noStore(Response.ResponseBuilder rb) {
+		return rb.header("Cache-Control", "no-store").build();
 	}
 
 	private void requireAjax(HttpServletRequest request) {
