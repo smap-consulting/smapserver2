@@ -39,6 +39,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
@@ -59,11 +60,14 @@ import org.smap.sdal.ingest.ReportFile;
 import org.smap.sdal.ingest.ReportFileReader;
 import org.smap.sdal.ingest.ReportMapping;
 import org.smap.sdal.ingest.ReportMappingManager;
+import org.smap.sdal.ingest.ReportUploadManager;
 import org.smap.sdal.ingest.TemplateMatcher;
+import org.apache.commons.io.FileUtils;
 import org.smap.sdal.managers.LogManager;
 
 /*
- * Ingest module: mappings from report files to surveys, and a dry run of a file against a mapping
+ * Ingest module: mappings from report files to surveys, a dry run of a file against a mapping, and report files
+ * sent to be applied
  */
 @Path("/ingest")
 public class ReportIngest extends Application {
@@ -386,6 +390,200 @@ public class ReportIngest extends Application {
 			ResultsDataSource.closeConnection(connectionString, cResults);
 		}
 		return response;
+	}
+
+	/*
+	 * Send a report file to be applied.  The file is checked and applied by the subscriber; the result is seen in
+	 * the list of uploads.  mappingId is optional: without it the file is matched to a mapping by its rules
+	 */
+	@POST
+	@Path("/uploads")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response upload(@Context HttpServletRequest request) {
+
+		requireAjax(request);
+		String connectionString = "surveyKPI-ingest-upload";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		aIngest.isAuthorised(sd, request, request.getRemoteUser());
+
+		File saved = null;
+		boolean queued = false;
+		Response response = null;
+		try {
+			ResourceBundle localisation = getLocalisation(sd, request);
+			String user = request.getRemoteUser();
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, user);
+			String basePath = GeneralUtilityMethods.getBasePath(request);
+
+			DiskFileItemFactory factory = DiskFileItemFactory.builder().get();
+			JakartaServletFileUpload upload = new JakartaServletFileUpload(factory);
+			upload.setFileSizeMax(ReportFileReader.MAX_FILE_SIZE);
+			upload.setSizeMax(ReportFileReader.MAX_FILE_SIZE + 1024 * 1024);
+			List<FileItem> items = upload.parseRequest(request);
+
+			int mappingId = 0;
+			String fileName = null;
+			for(FileItem item : items) {
+				if(item.isFormField()) {
+					if("mappingId".equals(item.getFieldName())) {
+						try {
+							mappingId = Integer.parseInt(item.getString().trim());
+						} catch (NumberFormatException e) {
+							mappingId = 0;
+						}
+					}
+				} else if("file".equals(item.getFieldName()) && saved == null) {
+					fileName = new File(item.getName() == null ? "" : item.getName()).getName();	// No folders
+					String fileType = ReportFileReader.getFileType(fileName);
+					if(fileType == null) {
+						throw new ApplicationException(localisation.getString("ing_type"));
+					}
+					if(item.getSize() == 0) {
+						throw new ApplicationException(localisation.getString("ing_no_file"));
+					}
+					saved = ReportUploadManager.newFilePath(basePath, oId, fileType);
+					FileUtils.forceMkdirParent(saved);
+					item.write(saved.toPath());
+				}
+			}
+			if(saved == null) {
+				throw new ApplicationException(localisation.getString("ing_no_file"));
+			}
+
+			if(mappingId > 0) {
+				ReportMapping m = new ReportMappingManager(localisation).getMapping(sd, oId, mappingId);
+				if(m == null || !m.active) {
+					throw new ApplicationException(localisation.getString("ing_no_mapping"));
+				}
+			}
+
+			int id = new ReportUploadManager().create(sd, oId, user, ReportUploadManager.SOURCE_UPLOAD,
+					fileName, saved.getAbsolutePath(), mappingId);
+			queued = true;
+			HashMap<String, Integer> created = new HashMap<> ();
+			created.put("id", id);
+			response = Response.ok(new ReportMappingManager(localisation).toJson(created)).build();
+
+		} catch (ApplicationException e) {
+			response = badRequest(e);
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Error", e);
+			response = serverError(sd, request);
+		} finally {
+			if(saved != null && !queued) {
+				try {Files.deleteIfExists(saved.toPath());} catch (Exception e) {}
+			}
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * Report files sent, most recent first.  Administrators see the organisation's, others the ones they sent
+	 */
+	@GET
+	@Path("/uploads")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response getUploads(@Context HttpServletRequest request,
+			@QueryParam("limit") int limit) {
+
+		String connectionString = "surveyKPI-ingest-uploads";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		aIngest.isAuthorised(sd, request, request.getRemoteUser());
+
+		Response response = null;
+		try {
+			ResourceBundle localisation = getLocalisation(sd, request);
+			String user = request.getRemoteUser();
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, user);
+			ArrayList<ReportUploadManager.ReportUpload> uploads = new ReportUploadManager().getUploads(sd, oId,
+					uploadsOf(sd, user), limit);
+			response = Response.ok(new ReportMappingManager(localisation).toJson(uploads)).build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Error", e);
+			response = serverError(sd, request);
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * A report file with its errors
+	 */
+	@GET
+	@Path("/uploads/{id}")
+	@Produces(MediaType.APPLICATION_JSON)
+	public Response getUpload(@Context HttpServletRequest request,
+			@PathParam("id") int id) {
+
+		String connectionString = "surveyKPI-ingest-uploads";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		aIngest.isAuthorised(sd, request, request.getRemoteUser());
+
+		Response response = null;
+		try {
+			ResourceBundle localisation = getLocalisation(sd, request);
+			String user = request.getRemoteUser();
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, user);
+			ReportUploadManager.ReportUpload u = new ReportUploadManager().getUpload(sd, oId, uploadsOf(sd, user), id);
+			if(u == null) {
+				response = Response.status(Response.Status.NOT_FOUND).build();
+			} else {
+				response = Response.ok(new ReportMappingManager(localisation).toJson(u)).build();
+			}
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Error", e);
+			response = serverError(sd, request);
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * The file as it was sent.  Always a download, never shown in the browser
+	 */
+	@GET
+	@Path("/uploads/{id}/file")
+	public Response getUploadFile(@Context HttpServletRequest request,
+			@PathParam("id") int id) {
+
+		String connectionString = "surveyKPI-ingest-file";
+		Connection sd = SDDataSource.getConnection(connectionString);
+		aIngest.isAuthorised(sd, request, request.getRemoteUser());
+
+		Response response = null;
+		try {
+			String user = request.getRemoteUser();
+			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, user);
+			ReportUploadManager.ReportUpload u = new ReportUploadManager().getUpload(sd, oId, uploadsOf(sd, user), id);
+			File f = u == null || u.filePath == null ? null : new File(u.filePath);
+			if(f == null || !f.isFile()) {
+				response = Response.status(Response.Status.NOT_FOUND).build();
+			} else {
+				String name = u.fileName == null ? "report" : u.fileName;
+				String ascii = name.replaceAll("[^A-Za-z0-9._ -]", "_");
+				response = Response.ok(f, "application/octet-stream")
+						.header("Content-Disposition", "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''"
+								+ java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"))
+						.header("X-Content-Type-Options", "nosniff")
+						.build();
+			}
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "Error", e);
+			response = serverError(sd, request);
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+		return response;
+	}
+
+	/*
+	 * Whose uploads a person can see: null for every one in the organisation (administrators), else their own
+	 */
+	private String uploadsOf(Connection sd, String user) throws SQLException {
+		return GeneralUtilityMethods.hasSecurityGroup(sd, user, Authorise.ADMIN_ID) ? null : user;
 	}
 
 	private void requireAjax(HttpServletRequest request) {
