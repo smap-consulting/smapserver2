@@ -127,7 +127,7 @@ public class ReportIngestProcessor {
 							found = true;
 							process(dbc, u, basePath, hostname);
 						}
-					} catch (Exception e) {
+					} catch (Throwable e) {
 						if(GeneralUtilityMethods.isTransientConnectionError(e)) {
 							log.log(Level.WARNING, "Database unavailable, will retry: " + e.getMessage());
 						} else {
@@ -359,7 +359,7 @@ public class ReportIngestProcessor {
 						.replace("%s2", String.valueOf(result.creates)).replace("%s3", String.valueOf(result.updates)), 0);
 			log.info("Report ingest: file " + u.id + " applied, " + result.creates + " created, " + result.updates + " updated");
 
-		} catch (Exception e) {
+		} catch (Throwable e) {		// Errors as well, so the file is failed and this processor keeps running
 			String msg = e.getMessage();
 			if(!(e instanceof ApplicationException)) {
 				log.log(Level.SEVERE, "Report ingest: file " + u.id, e);
