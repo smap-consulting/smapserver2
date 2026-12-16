@@ -497,7 +497,8 @@ BEGIN
 		FROM pg_index i
 		JOIN pg_class c ON c.oid = i.indexrelid
 		WHERE NOT i.indisvalid
-		  AND c.relname IN ('idx_ue_p_status_ident', 'idx_ue_ident_ueid', 'idx_ue_db_status_rare')
+		  AND c.relname IN ('idx_ue_p_status_ident', 'idx_ue_ident_ueid', 'idx_ue_db_status_rare',
+			'idx_ue_ident_totals', 'idx_ue_null_status')
 	LOOP
 		RAISE NOTICE 'dropping invalid index % left by an interrupted build', r.relname;
 		EXECUTE format('DROP INDEX %I', r.relname);
@@ -512,12 +513,22 @@ create index concurrently if not exists idx_ue_p_status_ident on upload_event (p
 -- Submissions API and the per survey monitor tabs: with ident fixed the index is ordered by
 -- ue_id, so "order by ue_id desc limit n" is a backward scan that stops after n rows instead
 -- of reading every upload event for the survey and sorting them.
-create index concurrently if not exists idx_ue_ident_ueid on upload_event (ident, ue_id);
+-- The included columns let the monitor totals for one survey, grouped by device or date, be
+-- counted from the index alone.  Replaces idx_ue_ident_ueid, which had only the key columns.
+create index concurrently if not exists idx_ue_ident_totals on upload_event (ident, ue_id)
+	include (p_id, db_status, upload_time, imei);
+drop index concurrently if exists idx_ue_ident_ueid;
 
 -- Nearly every row is 'success', so an index over all values of db_status cannot help a query
 -- looking for one.  Only the rare values are worth indexing, which also makes the index small.
 create index concurrently if not exists idx_ue_db_status_rare on upload_event (db_status)
 	where db_status is distinct from 'success';
+
+-- Monitor totals of uploads not loaded and upload errors, which have no db_status.  Holds every
+-- column those counts use, grouped by survey, device or date, so they do not read the table.
+create index concurrently if not exists idx_ue_null_status on upload_event (p_id, ident, upload_time)
+	include (status, imei) where db_status is null;
+drop index concurrently if exists idx_ue_not_loaded;
 
 -- Superseded by the indexes above, which have these as a leading column
 drop index concurrently if exists idx_ue_p_id;

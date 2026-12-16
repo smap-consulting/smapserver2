@@ -824,9 +824,12 @@ CREATE INDEX idx_ue_pending ON upload_event (results_db_applied, queued, incompl
 CREATE INDEX idx_ue_p_status_ident ON upload_event (p_id, db_status, ident, upload_time);
 -- Submissions API and per survey monitor tabs.  With ident fixed the index is ordered by
 -- ue_id, so "order by ue_id desc limit n" stops after n rows.
-CREATE INDEX idx_ue_ident_ueid ON upload_event (ident, ue_id);
+-- The included columns let the monitor totals for one survey be counted from the index alone
+CREATE INDEX idx_ue_ident_totals ON upload_event (ident, ue_id) INCLUDE (p_id, db_status, upload_time, imei);
 -- Nearly every row is 'success', so only the rare values are worth indexing
 CREATE INDEX idx_ue_db_status_rare ON upload_event (db_status) WHERE db_status IS DISTINCT FROM 'success';
+-- Monitor totals of uploads not loaded and upload errors, without reading the table
+CREATE INDEX idx_ue_null_status ON upload_event (p_id, ident, upload_time) INCLUDE (status, imei) WHERE db_status IS NULL;
 -- Rows are updated two or three times after insert as the subscriber records progress, and
 -- index only scans on the indexes above need the visibility map kept current
 ALTER TABLE upload_event SET (

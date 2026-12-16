@@ -24,6 +24,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
@@ -808,6 +809,9 @@ public class EventList extends Application {
 		return jo.toString();
 	}
 	
+	// Seconds a totals query may run.  Longer and the request has been dropped by a proxy anyway.
+	private static final int TOTALS_TIMEOUT = 60;
+
 	private class StatusTotal {
 		String key;
 		int success = 0;
@@ -1065,6 +1069,9 @@ public class EventList extends Application {
 
 		} catch (SQLException e) {
 			log.log(Level.SEVERE, "SQL Exception", e);
+			if("57014".equals(e.getSQLState())) {		// Cancelled by the query timeout
+				throw new WebApplicationException(Response.serverError().build());
+			}
 		} catch (JSONException e) {
 			log.log(Level.SEVERE, "JSON Exception", e);
 		} finally {
@@ -1076,15 +1083,19 @@ public class EventList extends Application {
 	}
 	
 	/*
-	 * Get the totals for every status in one pass.
+	 * Get the totals for every status.
 	 *
-	 * Each status used to be queried separately, so opening the monitor page ran six scans over
-	 * the same project or survey history.  Counting with a filter per status gets the same
-	 * numbers from a single scan.
+	 * Upload events run to millions for a project, so each status is counted with a query that an
+	 * index can answer without reading the table:
+	 *   every group and its successes - idx_ue_p_status_ident for all surveys, idx_ue_ident_totals
+	 *     for one survey, both hold every column used
+	 *   not loaded and upload errors (db_status is null) - idx_ue_null_status, partial
+	 *   errors, duplicates and merged - rare rows, read through idx_ue_p_status_ident
+	 * A single scan counting every status at once has to read every row of the table for the
+	 * project and could run for minutes.
 	 *
 	 * The success total has always covered all records whatever ignore_old_issues is set to,
-	 * while the others honour it.  The age restriction therefore goes inside each filter rather
-	 * than into the where clause, where it would apply to every status alike.
+	 * while the others honour it.
 	 */
 	private void addStatusTotals(
 			boolean hideSuccess,
@@ -1103,70 +1114,133 @@ public class EventList extends Application {
 			int oId,
 			boolean ignoreOld) throws SQLException {
 
-		PreparedStatement pstmt = null;
+		boolean allSurveys = (sName == null || sName.equals("_all"));
+		String aggregate = null;
 
-		try {
+		// Parameters are bound in runStatusQuery in the order the conditions are appended here
+		StringBuffer where = new StringBuffer("where u.ident = ? ");
 
-			StringBuffer counts = new StringBuffer("");
-			addStatusCount(counts, hideSuccess, "success", false);		// Always all records
-			addStatusCount(counts, hideErrors, "errors", ignoreOld);
-			addStatusCount(counts, hideDuplicates, "duplicates", ignoreOld);
-			addStatusCount(counts, hideMerged, "merged", ignoreOld);
-			addStatusCount(counts, hideNotLoaded, "not_loaded", ignoreOld);
-			addStatusCount(counts, hideUploadErrors, "upload_errors", ignoreOld);
-
-			if(counts.length() == 0) {
-				return;			// Every status hidden, nothing to count
+		if(allSurveys) {
+			aggregate = "ue.ident";
+			where.append("and p.o_id = ? ");
+			if(projectId != 0) {		// 0 is not a valid project but represents all projects
+				where.append("and up.p_id = ? ");
 			}
-
-			boolean allSurveys = (sName == null || sName.equals("_all"));
-			String aggregate = null;
-			String order = "desc";
-
-			// Parameters are bound below in the order the conditions are appended here
-			StringBuffer where = new StringBuffer("where u.ident = ? ");
-
-			if(allSurveys) {
-				aggregate = "ue.ident";
-				where.append("and p.o_id = ? ");
-				if(projectId != 0) {		// 0 is not a valid project but represents all projects
-					where.append("and up.p_id = ? ");
-				}
+		} else {
+			if(groupby == null || groupby.equals("device")) {
+				aggregate = "ue.imei";
+			} else if(groupby.equals("month")) {
+				aggregate = "extract(year from upload_time) || '-' || "
+						+ "lpad(cast(extract(month from upload_time) as varchar), 2, '0')";
+			} else if(groupby.equals("week")) {
+				aggregate = "extract(year from upload_time) || '-' || "
+						+ "lpad(cast(extract(week from upload_time) as varchar), 2, '0')";
+			} else if(groupby.equals("day")) {
+				aggregate = "extract(year from upload_time) || '-' || "
+						+ "lpad(cast(extract(month from upload_time) as varchar), 2, '0') || '-' || "
+						+ "lpad(cast(extract(day from upload_time) as varchar), 2, '0') ";
 			} else {
-				if(groupby == null || groupby.equals("device")) {
-					aggregate = "ue.imei";
-					order = "asc";
-				} else if(groupby.equals("month")) {
-					aggregate = "extract(year from upload_time) || '-' || "
-							+ "lpad(cast(extract(month from upload_time) as varchar), 2, '0')";
-				} else if(groupby.equals("week")) {
-					aggregate = "extract(year from upload_time) || '-' || "
-							+ "lpad(cast(extract(week from upload_time) as varchar), 2, '0')";
-				} else if(groupby.equals("day")) {
-					aggregate = "extract(year from upload_time) || '-' || "
-							+ "lpad(cast(extract(month from upload_time) as varchar), 2, '0') || '-' || "
-							+ "lpad(cast(extract(day from upload_time) as varchar), 2, '0') ";
-				} else {
-					return;			// Unknown grouping
-				}
-				where.append("and ue.ident = ? ")
-					.append("and up.p_id = ? ")
-					.append("and p.o_id = ? ");
+				return;			// Unknown grouping
 			}
+			where.append("and ue.ident = ? ")
+				.append("and up.p_id = ? ")
+				.append("and p.o_id = ? ");
+		}
 
-			String sql = "select " + aggregate + " as tkey" + counts.toString() + " "
-					+ "from upload_event ue "
-					+ "inner join user_project up "
-					+ "on ue.p_id = up.p_id "
-					+ "inner join users u "
-					+ "on up.u_id = u.id "
-					+ "inner join project p "
-					+ "on up.p_id = p.id "
-					+ where.toString()
-					+ "group by " + aggregate
-					+ " order by " + aggregate + " " + order;
+		String recent = ignoreOld ? "and ue.upload_time > now() - interval '100 days' " : "";
+		HashMap<String, StatusTotal> byKey = new HashMap<> ();
 
+		/*
+		 * Every group with an upload event, whatever its status, counting successes.  Always run,
+		 * even when success is hidden, as the statuses are columns and hiding one must not
+		 * change which rows are listed.  The other queries only add counts to these groups.
+		 */
+		runStatusQuery(sd, aggregate, ", count(*) filter (where ue.db_status = 'success') as success",
+				where.toString(),
+				user, oId, projectId, surveyIdent, allSurveys, byKey,
+				(st, rs) -> st.success = rs.getInt("success"));
+
+		// Not loaded and upload errors, never processed so db_status is null
+		if(!hideNotLoaded || !hideUploadErrors) {
+			runStatusQuery(sd, aggregate,
+					", count(*) filter (where ue.status != 'error') as not_loaded"
+					+ ", count(*) filter (where ue.status = 'error') as upload_errors",
+					where + "and ue.db_status is null " + recent,
+					user, oId, projectId, surveyIdent, allSurveys, byKey,
+					(st, rs) -> {
+						st.notLoaded = rs.getInt("not_loaded");
+						st.uploadErrors = rs.getInt("upload_errors");
+					});
+		}
+
+		// Errors, duplicates and merged
+		if(!hideErrors || !hideDuplicates || !hideMerged) {
+			runStatusQuery(sd, aggregate,
+					", count(*) filter (where " + UploadEventManager.SQL_ERROR + ") as errors"
+					+ ", count(*) filter (where " + UploadEventManager.SQL_DUPLICATE + ") as duplicates"
+					+ ", count(*) filter (where ue.db_status = 'merged') as merged",
+					where + "and ue.db_status in ('error', 'merged') " + recent,
+					user, oId, projectId, surveyIdent, allSurveys, byKey,
+					(st, rs) -> {
+						st.errors = rs.getInt("errors");
+						st.duplicates = rs.getInt("duplicates");
+						st.merged = rs.getInt("merged");
+					});
+		}
+
+		/*
+		 * Show surveys by name.  Surveys with the same name are added together.  Names are cached
+		 * as there is one lookup per survey and an organisation can have a lot of surveys.
+		 */
+		for(StatusTotal t : byKey.values()) {
+			String key = t.key;
+			if(allSurveys) {
+				String nm = GeneralUtilityMethods.getSurveyNameFromIdent(sd, key);
+				if(nm != null) {
+					key = nm;
+				}
+			}
+			StatusTotal st = sList.get(key);
+			if(st == null) {
+				t.key = key;
+				sList.put(key, t);
+			} else {
+				st.success += t.success;
+				st.errors += t.errors;
+				st.duplicates += t.duplicates;
+				st.merged += t.merged;
+				st.notLoaded += t.notLoaded;
+				st.uploadErrors += t.uploadErrors;
+			}
+		}
+	}
+
+	private interface StatusSetter {
+		void set(StatusTotal st, ResultSet rs) throws SQLException;
+	}
+
+	/*
+	 * Run one of the status count queries and add its counts to byKey, keyed by group
+	 */
+	private void runStatusQuery(Connection sd, String aggregate, String counts, String where,
+			String user, int oId, int projectId, String surveyIdent, boolean allSurveys,
+			HashMap<String, StatusTotal> byKey, StatusSetter setter) throws SQLException {
+
+		String sql = "select " + aggregate + " as tkey" + counts + " "
+				+ "from upload_event ue "
+				+ "inner join user_project up "
+				+ "on ue.p_id = up.p_id "
+				+ "inner join users u "
+				+ "on up.u_id = u.id "
+				+ "inner join project p "
+				+ "on up.p_id = p.id "
+				+ where
+				+ "group by " + aggregate;
+
+		PreparedStatement pstmt = null;
+		try {
 			pstmt = sd.prepareStatement(sql);
+			pstmt.setQueryTimeout(TOTALS_TIMEOUT);
 			int argIdx = 1;
 			pstmt.setString(argIdx++, user);
 			if(allSurveys) {
@@ -1182,88 +1256,20 @@ public class EventList extends Application {
 
 			log.info("Get totals for events: " + pstmt.toString());
 
-			HashMap<String, String> surveyNames = new HashMap<String, String> ();
-			ResultSet resultSet = pstmt.executeQuery();
-			while (resultSet.next()) {
-				String key = resultSet.getString("tkey");
-				if(allSurveys) {
-					// Convert survey ident to display name.  Cached because there is one lookup
-					// per group and an organisation can have a lot of surveys.
-					String sIdent = key;
-					String nm = surveyNames.get(sIdent);
-					if(nm == null) {
-						nm = GeneralUtilityMethods.getSurveyNameFromIdent(sd, sIdent);
-						if(nm == null) {
-							nm = sIdent;
-						}
-						surveyNames.put(sIdent, nm);
-					}
-					key = nm;
-				}
-
-				StatusTotal st = sList.get(key);
+			ResultSet rs = pstmt.executeQuery();
+			while (rs.next()) {
+				String key = rs.getString("tkey");
+				StatusTotal st = byKey.get(key);
 				if(st == null) {
 					st = new StatusTotal();
-					sList.put(key, st);
 					st.key = key;
+					byKey.put(key, st);
 				}
-
-				if(!hideSuccess) {
-					st.success = resultSet.getInt("success");
-				}
-				if(!hideErrors) {
-					st.errors = resultSet.getInt("errors");
-				}
-				if(!hideDuplicates) {
-					st.duplicates = resultSet.getInt("duplicates");
-				}
-				if(!hideMerged) {
-					st.merged = resultSet.getInt("merged");
-				}
-				if(!hideNotLoaded) {
-					st.notLoaded = resultSet.getInt("not_loaded");
-				}
-				if(!hideUploadErrors) {
-					st.uploadErrors = resultSet.getInt("upload_errors");
-				}
+				setter.set(st, rs);
 			}
 		} finally {
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 		}
-	}
-
-	/*
-	 * Add the "count(*) filter (...)" column for one status, unless it is hidden.
-	 *
-	 * ignoreOld restricts that status to recent uploads.  It is applied per status rather than
-	 * in the where clause because the success total covers all records regardless.
-	 */
-	private void addStatusCount(StringBuffer counts, boolean hide, String status, boolean ignoreOld) {
-
-		if(hide) {
-			return;
-		}
-
-		String condition = null;
-		if(status.equals("success")) {
-			condition = "ue.db_status = 'success'";
-		} else if(status.equals("errors")) {
-			condition = UploadEventManager.SQL_ERROR;
-		} else if(status.equals("duplicates")) {
-			condition = UploadEventManager.SQL_DUPLICATE;
-		} else if(status.equals("merged")) {
-			condition = "ue.db_status = 'merged'";
-		} else if(status.equals("not_loaded")) {
-			condition = "ue.status != 'error' and ue.db_status is null";
-		} else if(status.equals("upload_errors")) {
-			condition = "ue.status = 'error'";
-		}
-
-		counts.append(", count(*) filter (where ").append(condition);
-		if(ignoreOld) {
-			counts.append(" and ue.upload_time > now() - interval '100 days'");
-		}
-		counts.append(") as ").append(status);
 	}
 	
 	private void addNotificationTotals(String status, 
