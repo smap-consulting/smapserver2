@@ -29,6 +29,7 @@ import com.google.gson.Gson;
  *   notification_error    a notification failed in the last 30 days, e.g. its filter could not be evaluated
  *   alert_error           a case management alert failed in the last 30 days
  *   submission_error      submissions that could not be loaded in the last 30 days
+ *   reference_error       reference data a survey uses could not be created since the survey last changed
  *   notification_filter   an enabled notification whose filter does not work with its survey now
  *   alert_filter          a case management alert whose filter does not work with its bundle now
  *   notification_orphan   an enabled notification whose survey or bundle has been deleted
@@ -47,6 +48,7 @@ public class IssuesManager {
 	public static final String NOTIFICATION_ERROR = "notification_error";
 	public static final String ALERT_ERROR = "alert_error";
 	public static final String SUBMISSION_ERROR = "submission_error";
+	public static final String REFERENCE_ERROR = "reference_error";
 	public static final String NOTIFICATION_FILTER = "notification_filter";
 	public static final String ALERT_FILTER = "alert_filter";
 	public static final String NOTIFICATION_ORPHAN = "notification_orphan";
@@ -85,6 +87,7 @@ public class IssuesManager {
 		 */
 		try { addConflicts(sd, cResults, user, securityManager, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: conflicts", e); }
 		try { addLogErrors(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: log errors", e); }
+		try { addReferenceErrors(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: reference data errors", e); }
 		try { addSubmissionErrors(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: submission errors", e); }
 		try { addExpressions(sd, cResults, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: server expressions", e); }
 		try { addOrphanNotifications(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: orphan notifications", e); }
@@ -308,6 +311,54 @@ public class IssuesManager {
 					i.item = label("iss_deleted", "Since deleted");		// Fixed by deleting it, still listed until it ages out
 					i.fixUrl = null;
 				}
+				issues.add(i);
+			}
+		}
+	}
+
+	/*
+	 * Reference data, such as the data of another survey used by pulldata or search, that could not be
+	 * created for a survey, one issue per survey and file.  Fixed by changing the survey, so errors from
+	 * before its last change are not shown.  The errors are logged at most hourly so the count is a
+	 * count of the hours in which it failed.
+	 */
+	private void addReferenceErrors(Connection sd, String user, List<OpsIssue> issues) throws SQLException {
+
+		String sql = "select l.s_id, l.ref, s.display_name, p.id as p_id, p.name as project_name, count(*) as cnt, "
+				+ time("min(l.log_time)") + " as first_time, "
+				+ time("max(l.log_time)") + " as last_time, "
+				+ "(array_agg(l.note order by l.log_time desc))[1] as note "
+				+ "from log l "
+				+ "join survey s on s.s_id = l.s_id "
+				+ "join project p on p.id = s.p_id "
+				+ "where l.log_time > now() - interval '" + PERIOD + "' "
+				+ "and l.event = ? and l.ref like ? "
+				+ "and l.s_id in (" + USER_SURVEYS + ") "
+				+ "and l.log_time > coalesce((select max(sc.updated_time) from survey_change sc where sc.s_id = l.s_id), '-infinity') "
+				+ "group by l.s_id, l.ref, s.display_name, p.id, p.name "
+				+ "order by max(l.log_time) desc "
+				+ "limit " + LIMIT;
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			int idx = 1;
+			pstmt.setString(idx++, tz);
+			pstmt.setString(idx++, tz);
+			pstmt.setString(idx++, LogManager.ERROR);
+			pstmt.setString(idx++, LogManager.REF_LINKED + "%");
+			pstmt.setString(idx++, user);
+			ResultSet rs = pstmt.executeQuery();
+			while (rs.next()) {
+				OpsIssue i = new OpsIssue(REFERENCE_ERROR);
+				i.sId = rs.getInt("s_id");
+				i.pId = rs.getInt("p_id");
+				i.survey = rs.getString("display_name");
+				i.project = rs.getString("project_name");
+				i.item = rs.getString("ref").substring(LogManager.REF_LINKED.length());
+				i.count = rs.getInt("cnt");
+				i.first = rs.getString("first_time");
+				i.last = rs.getString("last_time");
+				i.detail = rs.getString("note");
+				i.fixUrl = "/app/edit.html?id=" + i.sId;
 				issues.add(i);
 			}
 		}

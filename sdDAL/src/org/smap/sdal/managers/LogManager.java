@@ -69,6 +69,7 @@ public class LogManager {
 	// What a log entry is about, in its ref column
 	public static String REF_NOTIFICATION = "notification:";
 	public static String REF_ALERT = "alert:";
+	public static String REF_LINKED = "linked:";		// A reference data file, by its file name, e.g. "linked:linked_s1_2"
 	public static String SUBMISSION_ERROR = "submission error";
 	public static String EXPIRED = "expired";
 	public static String GENERATE_REPORT_VIEW = "generate report view";
@@ -204,6 +205,38 @@ public class LogManager {
 		}
 	}
 	
+	/*
+	 * Write an entry about a ref unless the same event for the same survey and ref was written in the
+	 * last hour.  For errors that repeat on every request, such as reference data that cannot be
+	 * created each time a device refreshes, so they do not flood the log.
+	 * Returns true if the entry was written.
+	 */
+	public boolean writeLogRefHourly(
+			Connection sd,
+			int sId,
+			String uIdent,
+			String event,
+			String note,
+			String ref) {
+
+		String sql = "select 1 from log "
+				+ "where log_time > now() - interval '1 hour' "
+				+ "and s_id = ? and event = ? and ref = ? "
+				+ "limit 1";
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setInt(1, sId);
+			pstmt.setString(2, event);
+			pstmt.setString(3, ref);
+			if (pstmt.executeQuery().next()) {
+				return false;
+			}
+		} catch (Exception e) {
+			log.log(Level.SEVERE, "SQL Error", e);
+		}
+		writeLogRef(sd, sId, uIdent, event, note, 0, null, null, ref);
+		return true;
+	}
+
 	/*
 	 * Write a log entry at the organisation level
 	 */
