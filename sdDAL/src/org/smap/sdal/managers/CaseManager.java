@@ -13,6 +13,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.smap.sdal.Utilities.ApplicationException;
+import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.model.CMS;
@@ -368,6 +369,20 @@ public class CaseManager {
 				new PersonIndexManager(localisation).checkRoles(sd, group_survey_ident, settings.personRoles);
 				String b = before == null || before.isEmpty() ? "[]" : gson.toJson(before);
 				rolesChanged = !b.equals(gson.toJson(settings.personRoles));
+			}
+		}
+
+		/*
+		 * Retention disposes of cases, so changing it is for administrators
+		 */
+		{
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			int monthsBefore = existing != null && existing.settings != null ? existing.settings.getRetentionMonths() : 0;
+			String actionBefore = existing != null && existing.settings != null ? existing.settings.getRetentionAction()
+					: new CaseManagementSettings().getRetentionAction();
+			if((monthsBefore != settings.getRetentionMonths() || !actionBefore.equals(settings.getRetentionAction()))
+					&& !GeneralUtilityMethods.hasSecurityGroup(sd, user, Authorise.ADMIN_ID)) {
+				throw new ApplicationException(localisation.getString("rt_admin"));
 			}
 		}
 

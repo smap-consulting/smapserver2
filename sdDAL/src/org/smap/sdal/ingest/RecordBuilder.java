@@ -50,6 +50,7 @@ public class RecordBuilder {
 	private static final int MAX_TEXT = 10000;
 	private static final DateTimeFormatter OUT_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx");
 	private static final DateTimeFormatter OUT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+	private final TimedPattern patterns = new TimedPattern();		// Mapping patterns, each with a time limit
 	private static final Pattern GROUPED_NUMBER = Pattern.compile("^[-+]?\\d{1,3}(,\\d{3})+(\\.\\d+)?$");
 
 	private final ResourceBundle localisation;
@@ -358,7 +359,13 @@ public class RecordBuilder {
 
 		if(f.regex != null && f.regex.length() > 0) {
 			String test = raw.length() > MAX_TEXT ? raw.substring(0, MAX_TEXT) : raw;
-			if(!Pattern.compile(f.regex).matcher(test).matches()) {
+			boolean ok;
+			try {
+				ok = patterns.matches(f.regex, 0, test);
+			} catch (TimedPattern.TooSlowException e) {
+				throw new ValueException(localisation.getString("ing_regex_slow").replace("%s1", q.name));
+			}
+			if(!ok) {
 				throw new ValueException(localisation.getString("ing_pattern").replace("%s1", raw));
 			}
 		}

@@ -31,6 +31,7 @@ import org.smap.sdal.Utilities.ApplicationException;
 public class TemplateMatcher {
 
 	private static final int MAX_MATCH_LENGTH = 10000;		// Longest value a regex is tried against
+	private final TimedPattern patterns = new TimedPattern();		// Rule patterns, each with a time limit
 
 	private final ResourceBundle localisation;
 
@@ -78,8 +79,12 @@ public class TemplateMatcher {
 			}
 			if(r.regex != null && r.regex.length() > 0) {
 				String test = v.length() > MAX_MATCH_LENGTH ? v.substring(0, MAX_MATCH_LENGTH) : v;
-				if(!Pattern.compile(r.regex, Pattern.CASE_INSENSITIVE).matcher(test).find()) {
-					return localisation.getString("ing_rule_value").replace("%s1", where);
+				try {
+					if(!patterns.find(r.regex, Pattern.CASE_INSENSITIVE, test)) {
+						return localisation.getString("ing_rule_value").replace("%s1", where);
+					}
+				} catch (TimedPattern.TooSlowException e) {
+					return localisation.getString("ing_regex_slow").replace("%s1", where);
 				}
 			}
 		}
