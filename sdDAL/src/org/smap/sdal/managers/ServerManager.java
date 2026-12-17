@@ -14,6 +14,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.apache.commons.io.FileUtils;
+import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.model.AuditErasure;
 import org.smap.sdal.model.ServerData;
@@ -137,6 +138,43 @@ public class ServerManager {
 		}
 	}
 
+	/*
+	 * Whether data can be erased and how long the files of erased data stay in S3.  Set in the console
+	 * only, keep_purge_days is checked by the caller with ServerData.checkLogRetention
+	 */
+	public void updateEraseSettings(Connection sd, ServerData data, String userIdent) throws SQLException {
+
+		String sql = "update server set "
+				+ "allow_erase = ?, "
+				+ "keep_purge_days = ?";
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setBoolean(1, data.allow_erase);
+			pstmt.setInt(2, data.keep_purge_days);
+			log.info("Update erase settings by " + userIdent + ": " + pstmt.toString());
+			pstmt.executeUpdate();
+		}
+	}
+
+	/*
+	 * True unless erasing data has been turned off for the server
+	 */
+	public static boolean isEraseAllowed(Connection sd) throws SQLException {
+		try (PreparedStatement pstmt = sd.prepareStatement("select coalesce(allow_erase, true) from server")) {
+			ResultSet rs = pstmt.executeQuery();
+			return !rs.next() || rs.getBoolean(1);
+		}
+	}
+
+	/*
+	 * Refuse with a message if erasing data has been turned off for the server
+	 */
+	public static void checkEraseAllowed(Connection sd, ResourceBundle localisation) throws SQLException, ApplicationException {
+		if(!isEraseAllowed(sd)) {
+			throw new ApplicationException(localisation.getString("erase_off"));
+		}
+	}
+
 	public ServerData getServer(Connection sd, ResourceBundle l) {
 
 		localisation = l;
@@ -167,6 +205,8 @@ public class ServerManager {
 				+ "coalesce(keep_view_log_days, 100) as keep_view_log_days,"
 				+ "coalesce(keep_log_archive_years, 7) as keep_log_archive_years,"
 				+ "coalesce(keep_trail_days, 100) as keep_trail_days,"
+				+ "coalesce(allow_erase, true) as allow_erase,"
+				+ "coalesce(keep_purge_days, 100) as keep_purge_days,"
 				+ "css,"
 				+ "email_type,"
 				+ "sec_mgr_del,"
@@ -221,6 +261,8 @@ public class ServerManager {
 				data.keep_view_log_days = rs.getInt("keep_view_log_days");
 				data.keep_log_archive_years = rs.getInt("keep_log_archive_years");
 				data.keep_trail_days = rs.getInt("keep_trail_days");
+				data.allow_erase = rs.getBoolean("allow_erase");
+				data.keep_purge_days = rs.getInt("keep_purge_days");
 				data.css = rs.getString("css");
 				data.email_type = rs.getString("email_type");
 				data.sec_mgr_del = rs.getBoolean("sec_mgr_del");
@@ -268,6 +310,10 @@ public class ServerManager {
 			String basePath,
 			boolean delData,
 			String delTables) throws Exception {
+
+		// Every erase comes through here, by hand, automatic, or of a replaced survey
+		checkEraseAllowed(sd, localisation != null ? localisation
+				: ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources"));
 
 		/*
 		 * Get the tables associated with this survey
@@ -452,6 +498,9 @@ public class ServerManager {
 
 				// Delete the survey  resources 
 				int oId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, sId);
+
+				// The copies in S3 are removed later, so the files can be restored with a database backup until then
+				new StoragePurgeManager().recordSurvey(sd, oId, surveyIdent);
 			    CsvTableManager tm = new CsvTableManager(sd, localisation);
 			    tm.delete(oId, sId, null);		
 

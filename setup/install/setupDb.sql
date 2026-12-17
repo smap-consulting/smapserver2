@@ -132,6 +132,10 @@ create TABLE server (
 	keep_view_log_days integer default 100,		-- Days views and other routine entries stay before they are archived
 	keep_log_archive_years integer default 7,	-- Years archived log entries are kept, 0 for ever
 	keep_trail_days integer default 100,		-- Days user trail points are kept
+	allow_erase boolean default true,			-- Surveys and their results can be erased
+	keep_purge_days integer default 100,		-- Days files of erased surveys stay in S3, 0 for ever
+	storage_sweep_time timestamp with time zone,	-- Last check of S3 for files of no survey
+	storage_sweep_start timestamp with time zone default now(),	-- The check starts keep_purge_days after this
 	billing_enabled boolean default false,
 	css text,
 	password_strength decimal default 25.0,			-- Minimum entropy in bits, rejects admin / admin
@@ -2496,6 +2500,21 @@ create index if not exists idx_audit_case_summary_erasure on audit_case_summary(
 -- Changes to erased history are ignored.
 -- Legal hold on a bundle, or on one case of it.  While held its data is not erased, deleted or redacted.
 -- A hold is released, not deleted, so the record of it stays.
+create sequence if not exists storage_purge_seq start 1;
+alter sequence storage_purge_seq owner to ws;
+create table if not exists storage_purge (
+	id integer default nextval('storage_purge_seq') constraint pk_storage_purge primary key,
+	o_id integer,
+	survey_ident text,					-- null for the files of an organisation
+	prefix text,						-- the S3 folder removed, such as attachments/s1_23/
+	erased_at timestamp with time zone default now(),
+	status text default 'pending',		-- pending, purged, or kept as the survey is back
+	purged_at timestamp with time zone,
+	objects integer default 0
+	);
+alter table storage_purge owner to ws;
+create index if not exists idx_storage_purge_pending on storage_purge(erased_at) where status = 'pending';
+
 create sequence if not exists retention_disposed_seq start 1;
 alter sequence retention_disposed_seq owner to ws;
 create table if not exists retention_disposed (

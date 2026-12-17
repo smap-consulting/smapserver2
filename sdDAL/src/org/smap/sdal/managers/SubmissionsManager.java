@@ -340,6 +340,9 @@ public class SubmissionsManager {
 		
 		int sId = GeneralUtilityMethods.getKeyValueInt(BackgroundReportsManager.PARAM_SURVEY_ID, params);
 		String uIdent = GeneralUtilityMethods.getUserIdent(sd, uId);
+
+		// Checked again here as erasing may have been turned off after the restore was requested
+		ServerManager.checkEraseAllowed(sd, localisation);
 		
 		lm.writeLog(sd, sId, uIdent, LogManager.RESTORE, "Restore results", 0, null);
 		

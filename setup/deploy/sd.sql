@@ -1359,3 +1359,27 @@ CREATE TABLE IF NOT EXISTS module (
 	);
 ALTER TABLE module OWNER TO ws;
 alter table module add column if not exists orgs text;		-- Organisations that can use the module, JSON array of ids; null for all
+
+-- Erasing data.  allow_erase false stops surveys and their results being erased, by hand or automatically.
+-- Files of an erased survey or organisation are removed from S3 keep_purge_days after the erase, 0 keeps them,
+-- so they can still be restored with a database backup in that time.
+alter table server add column if not exists allow_erase boolean default true;
+alter table server add column if not exists keep_purge_days integer default 100;
+alter table server add column if not exists storage_sweep_time timestamp with time zone;	-- Last check of S3 for files of no survey
+-- The check starts keep_purge_days after this, so surveys erased before erases were recorded get the same time to be restored
+alter table server add column if not exists storage_sweep_start timestamp with time zone default now();
+
+create sequence if not exists storage_purge_seq start 1;
+alter sequence storage_purge_seq owner to ws;
+create table if not exists storage_purge (
+	id integer default nextval('storage_purge_seq') constraint pk_storage_purge primary key,
+	o_id integer,
+	survey_ident text,					-- null for the files of an organisation
+	prefix text,						-- the S3 folder removed, such as attachments/s1_23/
+	erased_at timestamp with time zone default now(),
+	status text default 'pending',		-- pending, purged, or kept as the survey is back
+	purged_at timestamp with time zone,
+	objects integer default 0
+	);
+alter table storage_purge owner to ws;
+create index if not exists idx_storage_purge_pending on storage_purge(erased_at) where status = 'pending';

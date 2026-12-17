@@ -29,6 +29,8 @@ public class ServerData {
 	public int keep_view_log_days = 100;	// Days views and other routine entries stay before they are archived
 	public int keep_log_archive_years = 7;	// Years archived log entries are kept, 0 for ever
 	public int keep_trail_days = 100;		// Days user trail points are kept
+	public boolean allow_erase = true;		// Surveys and their results can be erased
+	public int keep_purge_days = 100;		// Days files of erased surveys stay in S3, 0 for ever
 	public String css;
 	public boolean sec_mgr_del;
 	public String turnstile_site_key;
@@ -73,6 +75,9 @@ public class ServerData {
 		}
 		if(keep_log_days < keep_view_log_days) {
 			return "log_keep_order";
+		}
+		if(keep_purge_days < 0 || keep_purge_days > 3650) {
+			return "purge_keep_range";
 		}
 		return null;
 	}

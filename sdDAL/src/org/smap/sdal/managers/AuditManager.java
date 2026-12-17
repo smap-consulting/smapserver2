@@ -143,8 +143,10 @@ public class AuditManager {
 			RecordEventManager rem = new RecordEventManager();
 			Set<String> attachments = rem.eraseTableEvents(sd, tableName, e.id);
 			if(basePath != null) {
+				// A survey erase leaves the copies in S3 to the storage purge, so they can still be restored for a while
+				boolean fromS3 = !(ERASE.equals(e.how) || AUTO_ERASE.equals(e.how));
 				for(String a : attachments) {
-					AttachmentStore.delete(basePath, a);
+					AttachmentStore.delete(basePath, a, fromS3);
 				}
 			}
 		} catch (Exception ex) {

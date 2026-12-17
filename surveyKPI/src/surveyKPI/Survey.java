@@ -38,6 +38,7 @@ import org.codehaus.jettison.json.JSONArray;
 import org.codehaus.jettison.json.JSONException;
 import org.codehaus.jettison.json.JSONObject;
 import org.smap.sdal.Utilities.AuthorisationException;
+import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
@@ -93,6 +94,8 @@ public class Survey extends Application {
 
 	LogManager lm = new LogManager();		// Application log
 
+	Authorise aErase = null;		// Administrator or security manager, refined by Authorise.erasePrivilegeError
+
 	public Survey() {
 
 		ArrayList<String> authorisations = new ArrayList<String> ();	
@@ -109,6 +112,10 @@ public class Survey extends Application {
 		authorisations.add(Authorise.MANAGE_TASKS);
 		aManage = new Authorise(authorisations, null);
 
+		authorisations = new ArrayList<String> ();
+		authorisations.add(Authorise.ADMIN);
+		authorisations.add(Authorise.SECURITY);
+		aErase = new Authorise(authorisations, null);
 	}
 
 	/*
@@ -996,7 +1003,11 @@ public class Survey extends Application {
 			superUser = GeneralUtilityMethods.isSuperUser(sd, request, request.getRemoteUser());
 		} catch (Exception e) {
 		}
-		a.isAuthorised(sd, request, request.getRemoteUser());
+		if(hard && !undelete) {
+			aErase.isAuthorised(sd, request, request.getRemoteUser());	// Refined by Authorise.erasePrivilegeError below
+		} else {
+			a.isAuthorised(sd, request, request.getRemoteUser());
+		}
 		boolean surveyMustBeDeleted = undelete || hard;
 		a.isValidSurvey(sd, request.getRemoteUser(), sId, surveyMustBeDeleted, superUser);  // Note if hard delete is set to true the survey should have already been soft deleted
 		// End Authorisation
@@ -1009,6 +1020,14 @@ public class Survey extends Application {
 				ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 				
 				SurveyManager mgr = new SurveyManager(localisation, "UTC");
+
+				// Erasing needs a security manager, or an administrator if the server does not require one
+				if(hard && !undelete) {
+					String err = Authorise.erasePrivilegeError(sd, request, request.getRemoteUser());
+					if(err != null) {
+						throw new ApplicationException(localisation.getString(err));
+					}
+				}
 				
 				if(undelete) {				 
 					mgr.restore(sd, sId, request.getRemoteUser());	// Restore the survey

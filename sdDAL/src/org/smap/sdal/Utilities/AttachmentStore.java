@@ -244,13 +244,20 @@ public class AttachmentStore {
 	 * Returns true if the attachment was found on disk
 	 */
 	public static boolean delete(String basePath, String value) {
+		return delete(basePath, value, true);
+	}
+
+	/*
+	 * As delete, but if fromS3 is false the copy in S3 is left, for a survey erase that removes it later
+	 */
+	public static boolean delete(String basePath, String value, boolean fromS3) {
 
 		String relPath = getRelativePath(value, null);
 		if(relPath == null || !relPath.startsWith("attachments/")) {
 			return false;
 		}
-		boolean found = deletePath(basePath, relPath);
-		deletePath(basePath, GeneralUtilityMethods.getThumbsUrl(relPath));
+		boolean found = deletePath(basePath, relPath, fromS3);
+		deletePath(basePath, GeneralUtilityMethods.getThumbsUrl(relPath), fromS3);
 		return found;
 	}
 
@@ -259,6 +266,10 @@ public class AttachmentStore {
 	 * The caller must have checked that the path is one that may be removed
 	 */
 	public static boolean deletePath(String basePath, String relPath) {
+		return deletePath(basePath, relPath, true);
+	}
+
+	private static boolean deletePath(String basePath, String relPath, boolean fromS3) {
 
 		boolean found = false;
 		if(relPath == null || relPath.contains("..") || relPath.contains("\\") || relPath.contains("\0")) {
@@ -271,10 +282,12 @@ public class AttachmentStore {
 			} catch (IOException e) {
 				log.log(Level.SEVERE, "Error removing file: " + relPath, e);
 			}
-			try {
-				S3AttachmentUpload.delete(basePath, basePath + "/" + relPath);
-			} catch (Exception e) {
-				log.log(Level.SEVERE, "Error removing file from S3: " + relPath, e);
+			if(fromS3) {
+				try {
+					S3AttachmentUpload.delete(basePath, basePath + "/" + relPath);
+				} catch (Exception e) {
+					log.log(Level.SEVERE, "Error removing file from S3: " + relPath, e);
+				}
 			}
 		}
 		return found;

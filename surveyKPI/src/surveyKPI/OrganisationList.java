@@ -1548,7 +1548,10 @@ public class OrganisationList extends Application {
 					FileUtils.deleteDirectory(folder);
 				} catch (IOException e) {
 					log.info("Error deleting organisation folder:" + fileFolder + " : " + e.getMessage());
-				}	    
+				}
+
+				// Its copy in S3 is removed later, so it can be restored with a database backup until then
+				new org.smap.sdal.managers.StoragePurgeManager().recordOrganisation(sd, o.id);
 			}
 			
 			response = Response.ok().build();

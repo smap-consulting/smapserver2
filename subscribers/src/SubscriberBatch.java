@@ -31,6 +31,7 @@ import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.managers.AuditManager;
 import org.smap.sdal.managers.LogRetentionManager;
 import org.smap.sdal.managers.RetentionManager;
+import org.smap.sdal.managers.StoragePurgeManager;
 import org.smap.sdal.managers.ActionManager;
 import org.smap.sdal.managers.ForeignKeyManager;
 import org.smap.sdal.managers.KeyManager;
@@ -415,6 +416,7 @@ public class SubscriberBatch {
 						log.info("Retention: " + disposed + " cases disposed of");
 					}
 					applyLogRetention(dbc.sd, localisation);
+					purgeErasedStorage(dbc.sd, localisation, basePath);
 				}
 				exportDhis2Data(dbc.sd, dbc.results);
 				
@@ -717,6 +719,9 @@ public class SubscriberBatch {
 			
 			ServerManager server = new ServerManager();
 			ServerData sdata = server.getServer(sd, localisation);
+			if(!sdata.allow_erase) {
+				return;		// Erasing is turned off, deleted surveys are kept until it is turned on
+			}
 			int interval = sdata.keep_erased_days;
 			if(interval <= 0) {
 				interval = 100;		// Default to 100
@@ -898,6 +903,20 @@ public class SubscriberBatch {
 		try {
 			ServerData sdata = new ServerManager().getServer(sd, localisation);
 			new LogRetentionManager().apply(sd, sdata);
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+		}
+	}
+
+	/*
+	 * Remove the S3 copies of files of surveys and organisations erased more than keep_purge_days ago
+	 */
+	private void purgeErasedStorage(Connection sd, ResourceBundle localisation, String basePath) {
+		try {
+			ServerData sdata = new ServerManager().getServer(sd, localisation);
+			StoragePurgeManager spm = new StoragePurgeManager();
+			spm.purge(sd, basePath, sdata.keep_purge_days);
+			spm.sweep(sd, basePath, sdata.keep_purge_days);
 		} catch (Exception e) {
 			log.log(Level.SEVERE, e.getMessage(), e);
 		}

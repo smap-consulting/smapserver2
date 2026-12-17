@@ -319,6 +319,7 @@ public class Server extends Application {
 			}
 			
 			new ServerManager().updateLogRetention(sd, data, request.getRemoteUser());
+			new ServerManager().updateEraseSettings(sd, data, request.getRemoteUser());
 
 			// Set the css custom styling file
 			cm.setCurrentCssFile(data.css, 0);

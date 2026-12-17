@@ -1,0 +1,33 @@
+{
+	"name": "erase-settings",
+	"group": "data-protection",
+	"description": "Allow erasing of data and who can erase (docs admin-settings.rst, admin-delete.rst, 27.01). The settings Allow erasing and Days files of erased data stay in S3 are read back; days out of range are refused. With erasing turned off, the pre-check the analysis buttons use, deleting all the survey's data, restoring it and erasing a deleted survey are all refused with the turned off message and change nothing. With erasing back on, an administrator passes the pre-check, erases the deleted survey and deletes the results. Not checked: refusal for analysts and for administrators when a security manager is required (needs another login), the confirm dialogs in the browser, the S3 purge. Needs a server owner who is an administrator. Saves the server settings (write) and puts Allow erasing back as it was: run restore even when an earlier part fails. Keeps the test survey; makes, deletes and erases a second survey and deletes the test survey's results each run.",
+	"kind": "cm",
+	"harness": "erase-settings.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "erase",
+	"offMessage": "Erasing data is turned off",
+	"survey": {
+		"name": "Erase settings test",
+		"questions": [
+			{ "type": "text", "name": "es_name", "label": "Name" }
+		]
+	},
+	"eraseSurvey": {
+		"name": "Erase settings test erase",
+		"questions": [
+			{ "type": "text", "name": "ese_name", "label": "Name" }
+		]
+	},
+	"refused": [
+		{ "name": "purge days -1", "set": { "keep_purge_days": -1 }, "expect": "0 to 3650 days" },
+		{ "name": "purge days 3651", "set": { "keep_purge_days": 3651 }, "expect": "0 to 3650 days" }
+	],
+	"parts": [
+		{ "part": "setup", "wait": 120 },
+		{ "part": "turnOff", "write": true },
+		{ "part": "off" },
+		{ "part": "restore", "write": true },
+		{ "part": "on" }
+	]
+}

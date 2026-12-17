@@ -70,6 +70,8 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		limits.put("passwordEntropyBits", s.password_strength);
 		limits.put("keepErasedDays", s.keep_erased_days);
 		limits.put("keepAuditYears", s.keep_audit_years);
+		limits.put("allowErase", s.allow_erase);
+		limits.put("keepPurgeDays", s.keep_purge_days);
 		limits.put("keepLogDays", s.keep_log_days);
 		limits.put("keepViewLogDays", s.keep_view_log_days);
 		limits.put("keepLogArchiveYears", s.keep_log_archive_years);
@@ -119,6 +121,9 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 				.append(s.password_strength == 0 ? " - no strength check at all" : " bits");
 		text.append("\n- erased data kept for: ").append(s.keep_erased_days).append(" day(s)");
 		text.append("\n- audit of erased data kept for: ").append(s.keep_audit_years).append(" year(s)");
+		text.append("\n- erasing data: ").append(s.allow_erase ? (s.sec_mgr_del ? "allowed, security managers only" : "allowed, administrators and security managers") : "turned off");
+		text.append("\n- files of erased data kept in S3 for: ").append(s.keep_purge_days == 0 ? "ever"
+				: s.keep_purge_days + " day(s)");
 		text.append("\n- log entries archived after: ").append(s.keep_log_days).append(" day(s), views and other "
 				+ "routine entries after ").append(s.keep_view_log_days).append(" day(s)");
 		text.append("\n- archived log entries kept for: ").append(s.keep_log_archive_years == 0 ? "ever"

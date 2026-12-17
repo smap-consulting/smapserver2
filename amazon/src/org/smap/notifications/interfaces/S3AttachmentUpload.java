@@ -6,14 +6,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.S3Error;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -182,6 +193,103 @@ public class S3AttachmentUpload {
 				}
 			}
 		}
+	}
+
+	/*
+	 * An object in the bucket, as listed
+	 */
+	public static class StoredObject {
+		public String key;
+		public Instant lastModified;
+	}
+
+	/*
+	 * True if files are kept in S3 on this server
+	 */
+	public static boolean isEnabled(String basePath) {
+		if(s3Enabled) {
+			initialise(basePath);
+		}
+		return s3Enabled;
+	}
+
+	/*
+	 * List the objects under a folder, such as "attachments/", passing them on a page of up to 1000 at a time
+	 */
+	public static void list(String basePath, String prefix, Consumer<List<StoredObject>> page) {
+
+		if(!isEnabled(basePath) || !isFolder(prefix)) {
+			return;
+		}
+		ListObjectsV2Request request = ListObjectsV2Request.builder().bucket(bucket).prefix(prefix).build();
+		for(ListObjectsV2Response response : s3.listObjectsV2Paginator(request)) {
+			List<StoredObject> objects = new ArrayList<>();
+			for(S3Object o : response.contents()) {
+				StoredObject so = new StoredObject();
+				so.key = o.key();
+				so.lastModified = o.lastModified();
+				objects.add(so);
+			}
+			if(!objects.isEmpty()) {
+				page.accept(objects);
+			}
+		}
+	}
+
+	/*
+	 * Remove objects by key, up to 1000 in each request.  Returns the number removed.
+	 * If the bucket keeps versions, earlier versions stay until the bucket's own rules remove them.
+	 */
+	public static int deleteKeys(String basePath, List<String> keys) {
+
+		int removed = 0;
+		if(!isEnabled(basePath) || keys == null) {
+			return 0;
+		}
+		for(int i = 0; i < keys.size(); i += 1000) {
+			List<ObjectIdentifier> ids = new ArrayList<>();
+			for(String k : keys.subList(i, Math.min(i + 1000, keys.size()))) {
+				ids.add(ObjectIdentifier.builder().key(k).build());
+			}
+			DeleteObjectsResponse response = s3.deleteObjects(DeleteObjectsRequest.builder()
+					.bucket(bucket)
+					.delete(Delete.builder().objects(ids).quiet(true).build())
+					.build());
+			int failed = 0;
+			for(S3Error e : response.errors()) {
+				failed++;
+				log.info("Error removing from S3: " + e.key() + " : " + e.message());
+			}
+			removed += ids.size() - failed;
+		}
+		return removed;
+	}
+
+	/*
+	 * Remove every object in a folder, such as "attachments/s1_23/".  Returns the number removed.
+	 */
+	public static int deleteFolder(String basePath, String prefix) {
+
+		// Never a top level folder such as "attachments/"
+		if(!isFolder(prefix) || prefix.indexOf('/') == prefix.length() - 1) {
+			return 0;
+		}
+		int [] removed = {0};
+		list(basePath, prefix, page -> {
+			List<String> keys = new ArrayList<>();
+			for(StoredObject o : page) {
+				keys.add(o.key);
+			}
+			removed[0] += deleteKeys(basePath, keys);
+		});
+		return removed[0];
+	}
+
+	/*
+	 * A folder, never the whole bucket
+	 */
+	private static boolean isFolder(String prefix) {
+		return prefix != null && prefix.endsWith("/") && prefix.length() > 2 && !prefix.startsWith("/");
 	}
 
 	/*

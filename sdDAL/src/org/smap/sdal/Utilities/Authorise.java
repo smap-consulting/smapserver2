@@ -122,6 +122,27 @@ public class Authorise {
 	}
 
 	/*
+	 * Can the user erase a survey or delete its results.  A security manager can, and an administrator
+	 * can unless the server requires the security manager privilege to delete data.  Whether erasing is
+	 * allowed at all is a server setting, checked separately.
+	 * Returns null if allowed, otherwise the key of the message to show.  The connection is left open.
+	 */
+	public static String erasePrivilegeError(Connection sd, HttpServletRequest request, String user) throws java.sql.SQLException {
+		ArrayList<String> groups = new ArrayList<>();
+		groups.add(SECURITY);
+		boolean restricted = GeneralUtilityMethods.isRestrictedDelete(sd);
+		if(!restricted) {
+			groups.add(ADMIN);
+		}
+		try {
+			new Authorise(groups, null).isAuthorisedNoClose(sd, request, user);
+			return null;
+		} catch (AuthorisationException e) {
+			return restricted ? "aedd" : "erase_admin";
+		}
+	}
+
+	/*
 	 * Check to see if the user has the rights to perform the requested action
 	 */
 	public boolean isAuthorised(Connection sd, String user) {
