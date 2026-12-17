@@ -76,6 +76,19 @@ public class UploadEvent implements Serializable {
 	public void setAgent(String agent) {
 		this.agent = agent;
 	}
+
+	/*
+	 * The report file this record came from (Ingest module), 0 for none
+	 */
+	private int reportUploadId;
+
+	public int getReportUploadId() {
+		return reportUploadId;
+	}
+
+	public void setReportUploadId(int reportUploadId) {
+		this.reportUploadId = reportUploadId;
+	}
 	
 	private String origSurveyIdent;
 

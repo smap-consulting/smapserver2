@@ -1552,6 +1552,12 @@ public class OrganisationList extends Application {
 
 				// Its copy in S3 is removed later, so it can be restored with a database backup until then
 				new org.smap.sdal.managers.StoragePurgeManager().recordOrganisation(sd, o.id);
+				// Report files sent to the Ingest module
+				try {
+					FileUtils.deleteDirectory(org.smap.sdal.ingest.ReportUploadManager.orgFolder(basePath, o.id));
+				} catch (IOException e) {
+					log.info("Error deleting report files of organisation " + o.id + " : " + e.getMessage());
+				}
 			}
 			
 			response = Response.ok().build();

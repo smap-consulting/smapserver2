@@ -76,6 +76,7 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		limits.put("keepViewLogDays", s.keep_view_log_days);
 		limits.put("keepLogArchiveYears", s.keep_log_archive_years);
 		limits.put("keepTrailDays", s.keep_trail_days);
+		limits.put("keepReportDays", s.keep_report_days);
 
 		Map<String, Object> mcp = new LinkedHashMap<>();
 		mcp.put("enabled", s.mcp_enabled);
@@ -129,6 +130,8 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		text.append("\n- archived log entries kept for: ").append(s.keep_log_archive_years == 0 ? "ever"
 				: s.keep_log_archive_years + " year(s)");
 		text.append("\n- user trail points kept for: ").append(s.keep_trail_days).append(" day(s)");
+		text.append("\n- report files kept for: ").append(s.keep_report_days == 0 ? "ever"
+				: s.keep_report_days + " day(s)");
 
 		text.append("\n\nMCP");
 		text.append("\n- server: ").append(s.mcp_enabled ? "on" : "OFF");

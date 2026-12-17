@@ -38,6 +38,7 @@ public class SmapModules {
 	public static final String OPERATIONS = "operations";
 	public static final String BILLING = "billing";
 	public static final String PRIVACY = "privacy";
+	public static final String INGEST = "ingest";
 
 	/*
 	 * Module, in menu order, to the groups that give access to it.  An empty list means any user
@@ -57,6 +58,7 @@ public class SmapModules {
 		MODULES.put(OPERATIONS, new int[] {Authorise.ADMIN_ID});
 		MODULES.put(BILLING, new int[] {Authorise.ORG_ID, Authorise.ENTERPRISE_ID, Authorise.ADMIN_ID});
 		MODULES.put(PRIVACY, new int[] {Authorise.DPO_ID});
+		MODULES.put(INGEST, new int[] {Authorise.ADMIN_ID, Authorise.TEMPLATE_SUBMIT_ID});
 	}
 
 	/*
@@ -77,6 +79,7 @@ public class SmapModules {
 		PAGES.put(OPERATIONS, "/app/operations.html");
 		PAGES.put(BILLING, "/app/fieldManager/billing.html");
 		PAGES.put(PRIVACY, "/app/fieldManager/privacy.html");
+		PAGES.put(INGEST, "/app/ingest.html");
 	}
 
 	public static String page(String module) {

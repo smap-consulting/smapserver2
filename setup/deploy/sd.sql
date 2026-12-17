@@ -1383,3 +1383,49 @@ create table if not exists storage_purge (
 	);
 alter table storage_purge owner to ws;
 create index if not exists idx_storage_purge_pending on storage_purge(erased_at) where status = 'pending';
+
+-- Ingest module: report files (xlsx, csv, pdf form fields) mapped to surveys and submitted as records
+insert into groups(id,name) values(17,'template data submit') on conflict(id) do nothing;
+
+CREATE SEQUENCE IF NOT EXISTS report_mapping_seq START 1;
+ALTER SEQUENCE report_mapping_seq OWNER TO ws;
+CREATE TABLE IF NOT EXISTS report_mapping (
+	id integer DEFAULT NEXTVAL('report_mapping_seq') CONSTRAINT pk_report_mapping PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text,
+	file_type text,				-- xlsx, csv or pdf
+	version integer default 1,	-- Incremented on each change
+	definition text,			-- JSON: identification rules, file values, targets
+	active boolean default true,
+	changed_by text,
+	changed_ts TIMESTAMP WITH TIME ZONE
+	);
+CREATE UNIQUE INDEX IF NOT EXISTS report_mapping_name ON report_mapping(o_id, name);
+ALTER TABLE report_mapping OWNER TO ws;
+
+CREATE SEQUENCE IF NOT EXISTS report_upload_seq START 1;
+ALTER SEQUENCE report_upload_seq OWNER TO ws;
+CREATE TABLE IF NOT EXISTS report_upload (
+	id integer DEFAULT NEXTVAL('report_upload_seq') CONSTRAINT pk_report_upload PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	mapping_id integer,			-- Mapping chosen or identified; null until identified
+	mapping_version integer,
+	mapping_snapshot text,		-- JSON copy of the mapping as used
+	source text,				-- upload or email
+	user_name text,
+	file_name text,				-- Name of the file as received
+	file_path text,				-- Where the file is stored
+	upload_time TIMESTAMP WITH TIME ZONE,
+	status text,				-- queued, processing, applying, success, failed
+	errors text,				-- JSON array of row / column / message
+	created integer default 0,
+	updated integer default 0,
+	processed_time TIMESTAMP WITH TIME ZONE,
+	worker_host text
+	);
+CREATE INDEX IF NOT EXISTS report_upload_status ON report_upload(status);
+CREATE INDEX IF NOT EXISTS report_upload_org ON report_upload(o_id, upload_time);
+ALTER TABLE report_upload OWNER TO ws;
+
+alter table upload_event add column if not exists report_upload_id integer;	-- Report file this record came from
+alter table server add column if not exists keep_report_days integer default 365;	-- Days report files are kept, 0 for ever

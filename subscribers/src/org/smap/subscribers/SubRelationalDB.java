@@ -36,6 +36,8 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -110,6 +112,19 @@ public class SubRelationalDB extends Subscriber {
 	}
 	AdvisoryLock lockTableChange;
 	AdvisoryLock lockRecordUpdate;
+
+	/*
+	 * Batch mode: several records applied as one transaction by applyBatch (the Ingest module).  The
+	 * caller holds the connections, the locks and the transaction, so nothing here commits or releases a lock
+	 */
+	private boolean batchMode = false;
+
+	/*
+	 * Set for a record from a report file: the columns of the main form the file supplied.  An update keeps
+	 * the existing value of every other column, keeps the record's repeat rows, and never replaces the record
+	 * whatever the survey's key policy.  Null for every other submission
+	 */
+	private Set<String> presentCols = null;
 	private static final String ROW_ID = "_row_id";	// Identifies a repeat row across versions of a record
 	private String savedInstanceId = null;	// The instance id of the version being saved
 	boolean isCaseClosed = false;		// Set to true if this update closes a case /(the case may already be closed)
@@ -244,6 +259,115 @@ public class SubRelationalDB extends Subscriber {
 		}
 
 		return mediaChanges;
+	}
+
+	/*
+	 * A record of a batch: its instance, the survey, the record it updates (null to create one) and the main
+	 * form columns supplied.  thread is set once the batch has been applied
+	 */
+	public static class BatchItem {
+		public SurveyInstance instance;
+		public Survey survey;
+		public String updateId;
+		public Set<String> presentCols;
+		public String thread;
+	}
+
+	/*
+	 * Apply several records, of one or more surveys, as one transaction: every record is written or none is.
+	 * Used for report files (the Ingest module).  The record history written to the survey definitions database
+	 * is in a transaction of its own, committed straight after the records, so it is kept or rolled back with them.
+	 *
+	 * Tables are brought up to date first, outside the transaction, as a normal submission does.  The record locks
+	 * of every bundle are then taken, in order of survey id so that two batches cannot wait on each other, and held
+	 * to the end.  Notifications are not sent here: the caller queues each record's submission event once this returns
+	 */
+	public void applyBatch(Logger log, List<BatchItem> items, String user, String server, String device,
+			String confFilePath, String basePath, Date uploadTime, ResourceBundle l) throws Exception {
+
+		this.log = log;
+		localisation = l;
+		tz = "UTC";
+		gBasePath = basePath;
+		gFilePath = null;
+		gAuditFilePath = null;
+		agent = device;
+
+		DocumentBuilderFactory dbf = GeneralUtilityMethods.getDocumentBuilderFactory();
+		DatabaseConnections dbc = new DatabaseConnections();
+		HashMap<Integer, AdvisoryLock> tableLocks = new HashMap<> ();
+		TreeMap<Integer, AdvisoryLock> recordLocks = new TreeMap<> ();
+		boolean inTransaction = false;
+
+		try {
+			GeneralUtilityMethods.getDatabaseConnections(dbf, dbc, confFilePath);
+
+			// Tables, and a lock for each survey's table changes and each bundle's records
+			for(BatchItem item : items) {
+				int sId = item.survey.getId();
+				if(!tableLocks.containsKey(sId)) {
+					AdvisoryLock tl = new AdvisoryLock(dbc.sd, 1, sId);
+					tableLocks.put(sId, tl);
+					UtilityMethods.createSurveyTables(dbc.sd, dbc.results, localisation, sId, item.survey.getIdent(), tz, tl);
+				}
+				int bundleSurveyId = sId;
+				String groupIdent = item.survey.surveyData.groupSurveyIdent;
+				if(groupIdent != null && !groupIdent.equals(item.survey.getIdent())) {
+					int id = GeneralUtilityMethods.getSurveyId(dbc.sd, groupIdent);
+					if(id > 0) {
+						bundleSurveyId = id;
+					}
+				}
+				if(!recordLocks.containsKey(bundleSurveyId)) {
+					recordLocks.put(bundleSurveyId, new AdvisoryLock(dbc.sd, RecordVersionManager.RECORD_LOCK, bundleSurveyId));
+				}
+			}
+			for(AdvisoryLock rl : recordLocks.values()) {
+				rl.lock("batch");
+			}
+
+			dbc.sd.setAutoCommit(false);
+			dbc.results.setAutoCommit(false);
+			inTransaction = true;
+			batchMode = true;
+
+			for(BatchItem item : items) {
+				survey = item.survey;
+				presentCols = item.presentCols;
+				lockTableChange = tableLocks.get(item.survey.getId());
+				lockRecordUpdate = null;		// Not used in batch mode
+				item.thread = writeAllTableContent(dbc.sd, dbc.results, item.instance, user, server, device,
+						"complete", item.updateId, uploadTime, null, null, 0, item.survey.surveyData.o_id);
+			}
+
+			dbc.results.commit();
+			dbc.sd.commit();
+			inTransaction = false;
+
+		} catch (Exception e) {
+			if(inTransaction) {
+				try {dbc.results.rollback();} catch (Exception ex) {}
+				try {dbc.sd.rollback();} catch (Exception ex) {}
+			}
+			throw e;
+		} finally {
+			batchMode = false;
+			presentCols = null;
+			survey = null;
+			try {if(dbc.results != null) {dbc.results.setAutoCommit(true);}} catch (Exception e) {}
+			try {if(dbc.sd != null) {dbc.sd.setAutoCommit(true);}} catch (Exception e) {}
+			if(!recordLocks.isEmpty()) {
+				recordLocks.firstEntry().getValue().release("batch");		// Releases every lock of the connection
+			}
+			for(AdvisoryLock lk : recordLocks.values()) {
+				lk.close("batch");
+			}
+			for(AdvisoryLock lk : tableLocks.values()) {
+				lk.close("batch");
+			}
+			try {if (dbc.sd != null) {dbc.sd.close();}} catch (SQLException e) {}
+			try {if (dbc.results != null) {dbc.results.close();}} catch (SQLException e) {}
+		}
 	}
 
 	private static class WebformNotification {
@@ -618,12 +742,14 @@ public class SubRelationalDB extends Subscriber {
 					oId);
 
 			// Commit so that we have the data
-			cResults.commit();
+			if(!batchMode) {
+				cResults.commit();
+			}
 			
 			/*
 			 * Add advisory lock if existing data is to be updated
 			 */
-			if(updateId != null || hasHrk) {
+			if((updateId != null || hasHrk) && !batchMode) {	// In a batch the caller holds the lock for the whole batch
 				lockRecordUpdate.lock("merge");
 			}
 			
@@ -665,7 +791,7 @@ public class SubRelationalDB extends Subscriber {
 							topLevelForm.id,
 							existingKey, 
 							baseKey,
-							keyPolicy.equals(SurveyManager.KP_REPLACE),
+							presentCols == null && keyPolicy.equals(SurveyManager.KP_REPLACE),	// A report file only adds to a record
 							remoteUser, updateId, survey.surveyData.groupSurveyIdent, survey.surveyData.ident, 
 							localisation);		// Use updateId as the instance in order to get the thread.  The new instance will not have been committed yet
 				} 
@@ -701,8 +827,10 @@ public class SubRelationalDB extends Subscriber {
 				fkm.saveKeys(sd, updateId, foreignKeys, sId); 
 			}
 			
-			cResults.commit();
-			lockRecordUpdate.release("merge done");   // Release lock - merging of records finished and committed
+			if(!batchMode) {
+				cResults.commit();
+				lockRecordUpdate.release("merge done");   // Release lock - merging of records finished and committed
+			}
 
 			GeneralUtilityMethods.clearLinkedForms(sd, sId, localisation);  // Clear any entries in linked_forms for this survey - The CSV files will need to be refreshed
 			
@@ -740,7 +868,7 @@ public class SubRelationalDB extends Subscriber {
 
 				// A case can be closed by the submission that creates it
 				closeNewCase(sd, cResults, localisation, topLevelForm.tableName, keys.newKey, remoteUser,
-						survey.surveyData.ident, true);		// The record is already committed
+						survey.surveyData.ident, !batchMode);		// The record is already committed, unless in a batch
 			}
 
 		} catch (Exception e) {
@@ -1422,7 +1550,7 @@ public class SubRelationalDB extends Subscriber {
 		 * A record updated directly, by a webform edit, a task or a later stage of a case, rather than
 		 * one matched by its key.  The person submitting had the existing sub form records in front of them
 		 */
-		boolean directUpdate = sourceKey > 0;
+		boolean directUpdate = sourceKey > 0 && presentCols == null;	// A report file has no repeat rows, those the record has are kept
 		
 		/*
 		 * Answers and repeat rows changed by two people at the same time
@@ -1882,7 +2010,8 @@ public class SubRelationalDB extends Subscriber {
 						 *  this is a question that is not in the submitting form (subColType will be null)
 						 * Always copy a conversation, whatever the policy, as submissions never change it
 						 */
-						if((!replace && subColType == null) || "conversation".equals(subColType)) {
+						boolean notSupplied = presentCols != null && !subform && !presentCols.contains(col);	// Left out of a report file
+						if((!replace && (subColType == null || notSupplied)) || "conversation".equals(subColType)) {
 		
 							String sqlUpdateTarget = "update " + table 
 									+ " set " + col + " = (select " + col 
@@ -1901,9 +2030,9 @@ public class SubRelationalDB extends Subscriber {
 						
 						/*
 						 * Get the change value if this question is in the submitting form
-						 * A conversation was copied across above, a submission never changes it
+						 * A conversation was copied across above, a submission never changes it, nor a column a report file left out
 						 */
-						if(subColType != null && !"conversation".equals(subColType)) {
+						if(subColType != null && !"conversation".equals(subColType) && !notSupplied) {
 							
 							String oldVal = null;
 							
