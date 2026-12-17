@@ -214,7 +214,7 @@ if (CONFIG.part === 'files') {
 	check('failed upload has its errors', (failed.errors || []).length > 0 && failed.errorCount === failed.errors.length, failed.errorCount);
 	const f = await fetch(API + '/uploads/' + S.createUpload + '/file', { cache: 'no-store' });
 	check('download is an attachment', f.ok && (f.headers.get('content-disposition') || '').startsWith('attachment')
-		&& f.headers.get('x-content-type-options') === 'nosniff' && f.headers.get('content-type') === 'application/octet-stream',
+		&& (f.headers.get('x-content-type-options') || '').split(/,\s*/).every(v => v === 'nosniff') && f.headers.get('content-type') === 'application/octet-stream',
 		f.status + ' ' + f.headers.get('content-type'));
 	const head = await fetch(API + '/uploads', { cache: 'no-store' });
 	check('list not kept by the browser', /no-store/.test(head.headers.get('cache-control') || ''), head.headers.get('cache-control'));

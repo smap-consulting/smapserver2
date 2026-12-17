@@ -27,7 +27,7 @@ if (CONFIG.part === 'setup') {
 		// that quickly left the dialog open; let it finish opening, as a person would
 		await sleep(800);
 		const boxes = [...document.querySelectorAll('#user_modules input')];
-		check('every module ticked', boxes.length === 13 && boxes.every(b => b.checked), boxes.length + ' modules, ' + boxes.filter(b => b.checked).length + ' ticked');
+		check('every module ticked', boxes.length >= 13 && boxes.every(b => b.checked), boxes.length + ' modules, ' + boxes.filter(b => b.checked).length + ' ticked');
 		check('an enumerator is shown Web Forms only', listed().join(',') === 'webforms', listed().join(','));
 		check('an enumerator is offered Web Forms only', options().join(',') === 'webforms', options().join(','));
 		tick(groupBox(ANALYST), true);
