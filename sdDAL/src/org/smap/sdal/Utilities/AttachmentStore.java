@@ -238,4 +238,59 @@ public class AttachmentStore {
 		return f;
 	}
 
+	/*
+	 * Remove a stored attachment of a record, and its thumbnail, from local disk and S3
+	 * Only files under attachments/ are removed, never survey media, which is shared
+	 * Returns true if the attachment was found on disk
+	 */
+	public static boolean delete(String basePath, String value) {
+		return delete(basePath, value, true);
+	}
+
+	/*
+	 * As delete, but if fromS3 is false the copy in S3 is left, for a survey erase that removes it later
+	 */
+	public static boolean delete(String basePath, String value, boolean fromS3) {
+
+		String relPath = getRelativePath(value, null);
+		if(relPath == null || !relPath.startsWith("attachments/")) {
+			return false;
+		}
+		boolean found = deletePath(basePath, relPath, fromS3);
+		deletePath(basePath, GeneralUtilityMethods.getThumbsUrl(relPath), fromS3);
+		return found;
+	}
+
+	/*
+	 * Remove a file, identified by a path relative to the base path, from local disk and S3
+	 * The caller must have checked that the path is one that may be removed
+	 */
+	public static boolean deletePath(String basePath, String relPath) {
+		return deletePath(basePath, relPath, true);
+	}
+
+	private static boolean deletePath(String basePath, String relPath, boolean fromS3) {
+
+		boolean found = false;
+		if(relPath == null || relPath.contains("..") || relPath.contains("\\") || relPath.contains("\0")) {
+			return false;
+		}
+		File f = getLocalFile(basePath, relPath);
+		if(f != null) {
+			try {
+				found = Files.deleteIfExists(f.toPath());
+			} catch (IOException e) {
+				log.log(Level.SEVERE, "Error removing file: " + relPath, e);
+			}
+			if(fromS3) {
+				try {
+					S3AttachmentUpload.delete(basePath, basePath + "/" + relPath);
+				} catch (Exception e) {
+					log.log(Level.SEVERE, "Error removing file from S3: " + relPath, e);
+				}
+			}
+		}
+		return found;
+	}
+
 }

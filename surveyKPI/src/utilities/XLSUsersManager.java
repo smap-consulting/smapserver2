@@ -19,6 +19,8 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 import org.smap.sdal.constants.SmapModules;
+import org.smap.sdal.managers.ModuleManager;
+import org.smap.sdal.model.ExternalModule;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -271,6 +273,9 @@ public class XLSUsersManager {
 		String sqlRoles = "select id from role where o_id = ? and name = ?";
 		
 		UserManager um = new UserManager(localisation);
+
+		// External modules can be hidden and chosen as the start module, as core modules can
+		ArrayList<ExternalModule> externalModules = new ModuleManager().getForOrg(sd, oId);
 		
 		try {
 			pstmt = sd.prepareStatement(sql);
@@ -380,7 +385,7 @@ public class XLSUsersManager {
 							}
 							// Hidden and start modules, checked against the user's groups
 							try {
-								SmapModules.check(u, localisation);
+								SmapModules.check(u, localisation, externalModules);
 							} catch (ApplicationException e) {
 								throw new ApplicationException(e.getMessage() + " (" + GeneralUtilityMethods.getSafeText(u.ident, true) + ", row " + j + ")");
 							}

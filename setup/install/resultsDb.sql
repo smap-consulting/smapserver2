@@ -138,3 +138,19 @@ CREATE TABLE server_calc_triggered (
 	);
 ALTER TABLE server_calc_triggered OWNER TO ws;
 CREATE UNIQUE INDEX server_calc_triggered_unique ON server_calc_triggered(n_id, table_name, question_name, value, thread);
+
+-- The polygons of the map overlays listed in map_overlay (sd)
+CREATE SEQUENCE IF NOT EXISTS map_overlay_feature_seq START 1;
+ALTER SEQUENCE map_overlay_feature_seq OWNER TO ws;
+CREATE TABLE IF NOT EXISTS map_overlay_feature (
+	id integer DEFAULT NEXTVAL('map_overlay_feature_seq') CONSTRAINT pk_map_overlay_feature PRIMARY KEY,
+	overlay_id integer,
+	key text,				-- From the overlay's key property, matched against answers
+	label text,				-- From its label property
+	properties jsonb,
+	the_geom geometry(MultiPolygon, 4326)
+	);
+ALTER TABLE map_overlay_feature OWNER TO ws;
+CREATE INDEX IF NOT EXISTS map_overlay_feature_overlay ON map_overlay_feature(overlay_id);
+CREATE INDEX IF NOT EXISTS map_overlay_feature_key ON map_overlay_feature(overlay_id, lower(trim(key)));
+CREATE INDEX IF NOT EXISTS map_overlay_feature_geom ON map_overlay_feature USING gist(the_geom);

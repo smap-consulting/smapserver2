@@ -98,6 +98,40 @@ public class UploadEventManager {
 	 * Write the upload event to the database
 	 */
 	public void write(UploadEvent ue, boolean results_db_applied) throws SQLException {
+		bind(pstmtInsert, ue, results_db_applied);
+		pstmtInsert.executeUpdate();
+	}
+
+	/*
+	 * Write the upload event of a record that has already been applied to the results database, as a
+	 * record from a report file is.  Returns its id
+	 */
+	public static int writeApplied(Connection sd, UploadEvent ue, String queueName, String host) throws SQLException {
+		String sqlApplied = "insert into upload_event (ue_id, upload_time, user_name, file_name, survey_name, imei, status, reason, "
+				+ "location, server_name, s_id, p_id, o_id, e_id, form_status, file_path, orig_survey_ident, update_id, ident, "
+				+ "incomplete, instanceid, assignment_id, survey_notes, location_trigger, audit_file_path, start_time, end_time, "
+				+ "instance_name, scheduled_start, temporary_user, results_db_applied, submission_type, agent, "
+				+ "report_upload_id, db_status, processed_time, queue_name, worker_host) "
+				+ "values (nextval('ue_seq'), now(), ?, ?, ?, ?, ?, ?, ?, ?, ?"
+				+ ", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+				+ ", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', now(), ?, ?) "
+				+ "returning ue_id";
+		try (PreparedStatement pstmt = sd.prepareStatement(sqlApplied)) {
+			bind(pstmt, ue, true);
+			if(ue.getReportUploadId() > 0) {
+				pstmt.setInt(32, ue.getReportUploadId());
+			} else {
+				pstmt.setNull(32, java.sql.Types.INTEGER);
+			}
+			pstmt.setString(33, queueName);
+			pstmt.setString(34, host);
+			ResultSet rs = pstmt.executeQuery();
+			rs.next();
+			return rs.getInt(1);
+		}
+	}
+
+	private static void bind(PreparedStatement pstmtInsert, UploadEvent ue, boolean results_db_applied) throws SQLException {
 		pstmtInsert.setString(1, ue.getUserName());
 		pstmtInsert.setString(2, ue.getFileName());
 		pstmtInsert.setString(3,  ue.getSurveyName());
@@ -133,8 +167,6 @@ public class UploadEventManager {
 		 * and inserting one would move twenty six others by hand.
 		 */
 		pstmtInsert.setString(31, ue.getAgent());
-	
-		pstmtInsert.executeUpdate();
 	}
 	
 	/*

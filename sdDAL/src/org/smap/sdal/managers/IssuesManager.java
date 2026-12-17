@@ -29,11 +29,14 @@ import com.google.gson.Gson;
  *   notification_error    a notification failed in the last 30 days, e.g. its filter could not be evaluated
  *   alert_error           a case management alert failed in the last 30 days
  *   submission_error      submissions that could not be loaded in the last 30 days
+ *   reference_error       reference data a survey uses could not be created since the survey last changed
  *   notification_filter   an enabled notification whose filter does not work with its survey now
  *   alert_filter          a case management alert whose filter does not work with its bundle now
  *   notification_orphan   an enabled notification whose survey or bundle has been deleted
  *   task_deleted_user     open tasks assigned to a user that has been deleted
  *   task_not_sent         task emails that could not be sent
+ *   person_suggestion     two people in cases who may be the same person, to confirm or reject
+ *   person_shared         a phone or id number used by so many names that it does not join people
  *
  * Errors that repeat, such as a notification failing on every submission, are one issue with a count.
  */
@@ -45,13 +48,16 @@ public class IssuesManager {
 	public static final String NOTIFICATION_ERROR = "notification_error";
 	public static final String ALERT_ERROR = "alert_error";
 	public static final String SUBMISSION_ERROR = "submission_error";
+	public static final String REFERENCE_ERROR = "reference_error";
 	public static final String NOTIFICATION_FILTER = "notification_filter";
 	public static final String ALERT_FILTER = "alert_filter";
 	public static final String NOTIFICATION_ORPHAN = "notification_orphan";
 	public static final String TASK_DELETED_USER = "task_deleted_user";
 	public static final String TASK_NOT_SENT = "task_not_sent";
 	public static final String ASSIGNED_NOT_CASE = "assigned_not_case";
-	public static final String EXPRESSION = "expression";			// A rule or server calculation that does not work
+	public static final String EXPRESSION = "expression";
+	public static final String PERSON_SUGGESTION = "person_suggestion";
+	public static final String PERSON_SHARED = "person_shared";			// A rule or server calculation that does not work
 
 	private static final String PERIOD = "30 days";
 	private static final int LIMIT = 1000;		// Per kind of issue
@@ -81,16 +87,111 @@ public class IssuesManager {
 		 */
 		try { addConflicts(sd, cResults, user, securityManager, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: conflicts", e); }
 		try { addLogErrors(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: log errors", e); }
+		try { addReferenceErrors(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: reference data errors", e); }
 		try { addSubmissionErrors(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: submission errors", e); }
 		try { addExpressions(sd, cResults, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: server expressions", e); }
 		try { addOrphanNotifications(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: orphan notifications", e); }
 		try { addTaskIssues(sd, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: tasks", e); }
 		try { addAssignedNotCases(sd, user, securityManager, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: assigned records not cases", e); }
+		try { addPeople(sd, cResults, user, issues); } catch (Exception e) { log.log(Level.SEVERE, "Issues: people", e); }
 
 		for (OpsIssue i : issues) {
 			i.typeLabel = label("iss_" + i.type, i.type);
 		}
 		return issues;
+	}
+
+	// The first person of the group a person was put in, for grouping suggestions
+	private static int root(Map<Integer, Integer> parent, int p) {
+		while (parent.get(p).intValue() != p) {
+			p = parent.get(p);
+		}
+		return p;
+	}
+
+	/*
+	 * People who may be the same person, shown to a user who can see both, and values that are too common to
+	 * join people
+	 */
+	private void addPeople(Connection sd, Connection cResults, String user, List<OpsIssue> issues) throws Exception {
+		int oId = GeneralUtilityMethods.getOrganisationId(sd, user);
+		PersonIndexManager pim = new PersonIndexManager(localisation);
+		/*
+		 * One issue for each group of people who may be the same person, rather than one for each pair, as
+		 * several records of one person make a suggestion between every two of them.  Fix opens the person
+		 * with the most suggestions in the group, whose page lists the others.
+		 */
+		Map<Integer, Integer> parent = new LinkedHashMap<>();
+		Map<Integer, String> names = new LinkedHashMap<>();
+		Map<Integer, Integer> suggestions = new LinkedHashMap<>();
+		Map<Integer, String> lastTime = new LinkedHashMap<>();
+		for (Object[] s : pim.getSuggestions(sd, oId, 1000)) {
+			int a = (int) s[1];
+			int b = (int) s[3];
+			for (int p : new int[] {a, b}) {
+				if (!names.containsKey(p)) {
+					names.put(p, pim.visibleName(sd, cResults, p, user, tz));
+				}
+			}
+			if (names.get(a) == null || names.get(b) == null) {
+				continue;
+			}
+			parent.putIfAbsent(a, a);
+			parent.putIfAbsent(b, b);
+			int ra = root(parent, a);
+			int rb = root(parent, b);
+			if (ra != rb) {
+				parent.put(rb, ra);
+			}
+			suggestions.merge(a, 1, Integer::sum);
+			suggestions.merge(b, 1, Integer::sum);
+			String t = s[7] == null ? null : s[7].toString().substring(0, 16);
+			int r = root(parent, a);
+			if (t != null && (lastTime.get(r) == null || t.compareTo(lastTime.get(r)) > 0)) {
+				lastTime.put(r, t);
+			}
+			if (ra != rb && lastTime.get(rb) != null && (lastTime.get(r) == null || lastTime.get(rb).compareTo(lastTime.get(r)) > 0)) {
+				lastTime.put(r, lastTime.get(rb));
+			}
+		}
+		Map<Integer, List<Integer>> groups = new LinkedHashMap<>();
+		for (Integer p : parent.keySet()) {
+			groups.computeIfAbsent(root(parent, p), k -> new ArrayList<>()).add(p);
+		}
+		for (Map.Entry<Integer, List<Integer>> g : groups.entrySet()) {
+			List<Integer> people = g.getValue();
+			int fix = people.get(0);
+			List<String> groupNames = new ArrayList<>();
+			for (Integer p : people) {
+				if (suggestions.get(p) > suggestions.get(fix)) {
+					fix = p;
+				}
+				String n = names.get(p);
+				if (!groupNames.contains(n)) {
+					groupNames.add(n);
+				}
+			}
+			OpsIssue i = new OpsIssue(PERSON_SUGGESTION);
+			i.item = String.join(" / ", groupNames);
+			i.detail = label("iss_person_group_detail", "%s1 people may be the same person")
+					.replace("%s1", String.valueOf(people.size()));
+			i.count = people.size();
+			i.last = lastTime.get(g.getKey());
+			i.fixUrl = "/app/tasks/people.html?person=" + fix;
+			issues.add(i);
+		}
+		for (Object[] v : pim.getSharedValues(sd, oId, 20)) {
+			int person = (int) v[2];
+			if (pim.visibleName(sd, cResults, person, user, tz) == null) {
+				continue;
+			}
+			OpsIssue i = new OpsIssue(PERSON_SHARED);
+			i.item = label("phone".equals(v[0]) ? "pi_phone" : "pi_id", (String) v[0]);
+			i.detail = label("iss_person_shared_detail", "Used by %s1 names, so it does not join people")
+					.replace("%s1", String.valueOf(v[1]));
+			i.fixUrl = "/app/tasks/people.html?person=" + person;
+			issues.add(i);
+		}
 	}
 
 	/*
@@ -107,13 +208,14 @@ public class IssuesManager {
 				+ "join form f on f.table_name = e.table_name and f.parentform = 0 "
 				+ "join survey s on s.s_id = f.s_id "
 				+ "join project p on p.id = s.p_id "
-				+ "where e.event = 'conflict' and e.status = 'unresolved' "
+				+ "where e.event = 'conflict' and e.status = 'unresolved' and e.erased_at is null "
 				+ "and s.s_id in (" + USER_SURVEYS + ") "
 				+ (securityManager ? "" : bundleRbacSql("s.group_survey_ident"))
-				+ "order by e.id desc, s.s_id "
+				+ "order by e.id desc, (s.ident = e.change_survey) desc, s.s_id "	// The survey it was saved in, where surveys share the table
 				+ "limit " + LIMIT;
 
 		Gson gson = new Gson();
+		CaseManager cm = new CaseManager(localisation);
 		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
 			int idx = 1;
 			pstmt.setString(idx++, tz);
@@ -135,7 +237,7 @@ public class IssuesManager {
 				if (instance == null) {
 					instance = rs.getString("instanceid");
 				}
-				i.item = instance;
+				i.item = cm.getCaseName(cResults, rs.getString("table_name"), instance);	// Key or record number, as a person knows the case
 
 				List<String> names = new ArrayList<>();
 				try {
@@ -208,6 +310,54 @@ public class IssuesManager {
 					i.item = label("iss_deleted", "Since deleted");		// Fixed by deleting it, still listed until it ages out
 					i.fixUrl = null;
 				}
+				issues.add(i);
+			}
+		}
+	}
+
+	/*
+	 * Reference data, such as the data of another survey used by pulldata or search, that could not be
+	 * created for a survey, one issue per survey and file.  Fixed by changing the survey, so errors from
+	 * before its last change are not shown.  The errors are logged at most hourly so the count is a
+	 * count of the hours in which it failed.
+	 */
+	private void addReferenceErrors(Connection sd, String user, List<OpsIssue> issues) throws SQLException {
+
+		String sql = "select l.s_id, l.ref, s.display_name, p.id as p_id, p.name as project_name, count(*) as cnt, "
+				+ time("min(l.log_time)") + " as first_time, "
+				+ time("max(l.log_time)") + " as last_time, "
+				+ "(array_agg(l.note order by l.log_time desc))[1] as note "
+				+ "from log l "
+				+ "join survey s on s.s_id = l.s_id "
+				+ "join project p on p.id = s.p_id "
+				+ "where l.log_time > now() - interval '" + PERIOD + "' "
+				+ "and l.event = ? and l.ref like ? "
+				+ "and l.s_id in (" + USER_SURVEYS + ") "
+				+ "and l.log_time > coalesce((select max(sc.updated_time) from survey_change sc where sc.s_id = l.s_id), '-infinity') "
+				+ "group by l.s_id, l.ref, s.display_name, p.id, p.name "
+				+ "order by max(l.log_time) desc "
+				+ "limit " + LIMIT;
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			int idx = 1;
+			pstmt.setString(idx++, tz);
+			pstmt.setString(idx++, tz);
+			pstmt.setString(idx++, LogManager.ERROR);
+			pstmt.setString(idx++, LogManager.REF_LINKED + "%");
+			pstmt.setString(idx++, user);
+			ResultSet rs = pstmt.executeQuery();
+			while (rs.next()) {
+				OpsIssue i = new OpsIssue(REFERENCE_ERROR);
+				i.sId = rs.getInt("s_id");
+				i.pId = rs.getInt("p_id");
+				i.survey = rs.getString("display_name");
+				i.project = rs.getString("project_name");
+				i.item = rs.getString("ref").substring(LogManager.REF_LINKED.length());
+				i.count = rs.getInt("cnt");
+				i.first = rs.getString("first_time");
+				i.last = rs.getString("last_time");
+				i.detail = rs.getString("note");
+				i.fixUrl = "/app/edit.html?id=" + i.sId;
 				issues.add(i);
 			}
 		}

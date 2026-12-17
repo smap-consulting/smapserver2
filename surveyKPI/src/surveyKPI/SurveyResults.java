@@ -21,6 +21,8 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.QueryParam;
@@ -31,6 +33,9 @@ import jakarta.ws.rs.core.Response.Status;
 
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
+import org.smap.sdal.managers.AuditManager;
+import org.smap.sdal.managers.LegalHoldManager;
+import org.smap.sdal.model.AuditErasure;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.Utilities.SDDataSource;
@@ -61,7 +66,9 @@ public class SurveyResults extends Application {
 	
 	Authorise a = new Authorise(null, Authorise.ANALYST);
 	Authorise aManage = null;
-	Authorise aRestricted = null;
+	Authorise aErase = null;
+	Authorise aCheck = null;		// Can ask whether delete or restore is possible
+	Authorise aRestricted = null;	// Security manager		// Administrator or security manager, refined by Authorise.erasePrivilegeError
 	
 	private static Logger log =
 			 Logger.getLogger(Results.class.getName());
@@ -75,9 +82,62 @@ public class SurveyResults extends Application {
 		authorisations.add(Authorise.ADMIN);
 		aManage = new Authorise(authorisations, null);
 		
+		authorisations = new ArrayList<String> ();
+		authorisations.add(Authorise.ADMIN);
+		authorisations.add(Authorise.SECURITY);
+		aErase = new Authorise(authorisations, null);
+
+		authorisations = new ArrayList<String> ();
+		authorisations.add(Authorise.ANALYST);
+		authorisations.add(Authorise.ADMIN);
+		authorisations.add(Authorise.SECURITY);
+		aCheck = new Authorise(authorisations, null);
+
 		aRestricted = new Authorise(null, Authorise.SECURITY);
 	}
 	
+	/*
+	 * Check, before asking the user to confirm, whether they can delete or restore the results
+	 * Returns an empty string if they can, otherwise the reason
+	 */
+	@GET
+	@Path("/erasecheck")
+	@Produces(MediaType.TEXT_PLAIN)
+	public Response eraseCheck(@Context HttpServletRequest request,
+			@PathParam("sId") int sId,
+			@QueryParam("action") String action) throws SQLException {
+
+		Connection sd = SDDataSource.getConnection("surveyKPI-SurveyResults-eraseCheck");
+		aCheck.isAuthorised(sd, request, request.getRemoteUser());
+		String msg = "";
+		try {
+			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
+			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
+
+			if(!org.smap.sdal.managers.ServerManager.isEraseAllowed(sd)) {
+				msg = localisation.getString("erase_off");
+			} else if("restore".equals(action)) {
+				if(GeneralUtilityMethods.isRestrictedDelete(sd)) {
+					try {
+						aRestricted.isAuthorisedNoClose(sd, request, request.getRemoteUser());
+					} catch (Exception e) {
+						msg = localisation.getString("aedd");
+					}
+				}
+			} else {
+				String err = Authorise.erasePrivilegeError(sd, request, request.getRemoteUser());
+				if(err != null) {
+					msg = localisation.getString(err);
+				}
+			}
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+		} finally {
+			SDDataSource.closeConnection("surveyKPI-SurveyResults-eraseCheck", sd);
+		}
+		return Response.ok(msg).build();
+	}
+
 	/*
 	 * Delete results for a survey
 	 */
@@ -89,7 +149,7 @@ public class SurveyResults extends Application {
 		
 		// Authorisation - Access
 		Connection sd = SDDataSource.getConnection("surveyKPI-SurveyResults");
-		a.isAuthorised(sd, request, request.getRemoteUser());
+		aErase.isAuthorised(sd, request, request.getRemoteUser());
 
 		// End Authorisation
 		
@@ -111,15 +171,16 @@ public class SurveyResults extends Application {
 				
 				/*
 				 * Authorisation step 2 (With language locale set for error message)
+				 * A security manager, or an administrator if the server does not require a security manager
 				 */
-				if(GeneralUtilityMethods.isRestrictedDelete(sd)) {
-					try {
-						aRestricted.isAuthorised(sd, request, request.getRemoteUser());
-					} catch(Exception e) {
-						log.info("Failed to delete as security manager privilege required");
-						throw new ApplicationException(localisation.getString("aedd"));
-					}
+				String eraseError = Authorise.erasePrivilegeError(sd, request, request.getRemoteUser());
+				if(eraseError != null) {
+					log.info("Failed to delete results: " + eraseError);
+					throw new ApplicationException(localisation.getString(eraseError));
 				}
+
+				// Deleting the results erases them, refused if erasing is turned off
+				org.smap.sdal.managers.ServerManager.checkEraseAllowed(sd, localisation);
 				
 				int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());
 				connectionRel = ResultsDataSource.getConnection("surveyKPI-SurveyResults");
@@ -147,30 +208,43 @@ public class SurveyResults extends Application {
 				String groupSurveyIdent = GeneralUtilityMethods.getGroupSurveyIdent(sd, sId);
 				ArrayList<GroupDetails> surveys = sm.getAccessibleGroupSurveys(sd, groupSurveyIdent, request.getRemoteUser(), superUser);
 				ArrayList<String> tableList = sm.getGroupTables(sd, groupSurveyIdent, oId, request.getRemoteUser(), sId);
+
+				// Nothing is deleted while it is under legal hold
+				new LegalHoldManager(localisation).checkSurvey(sd, sId, tableList);
 				
 				/*
 				 * Delete data from each form
+				 * The erasure is recorded, and the history of its records kept without content
 				 */
-				for(String tableName : tableList) {				
+				AuditManager am = new AuditManager();
+				AuditErasure erasure = am.start(sd, AuditManager.DELETE_RESULTS, request.getRemoteUser(), sId, null);
+				String basePath = GeneralUtilityMethods.getBasePath(request);
+				try {
+					for(String tableName : tableList) {				
 
-					// Validate table name to prevent SQL injection
-					if(!org.smap.sdal.managers.SurveyManager.isValidTableName(tableName)) {
-						throw new ApplicationException("Invalid table name: " + tableName);
+						// Validate table name to prevent SQL injection
+						if(!org.smap.sdal.managers.SurveyManager.isValidTableName(tableName)) {
+							throw new ApplicationException("Invalid table name: " + tableName);
+						}
+
+						am.eraseTable(sd, connectionRel, erasure, tableName, basePath);
+					
+						sql = "DROP TABLE IF EXISTS " + tableName;
+						log.info("*********************************  Delete table contents and drop table: " + sql);
+					
+					
+						try {if (stmtRel != null) {stmtRel.close();}} catch (SQLException e) {}
+						stmtRel = connectionRel.createStatement();
+						try {
+							stmtRel.executeUpdate(sql);
+						} catch (Exception e) {
+							log.info("Error deleting table: " + e.getMessage());
+						}
+						log.info("userevent: " + request.getRemoteUser() + " : delete results : " + tableName + " in survey : "+ sId); 
+						lm.writeLog(sd, sId, request.getRemoteUser(), LogManager.DELETE, "Delete results: " + tableName  + " in survey : "+ sId, 0, request.getServerName());
 					}
-					
-					sql = "DROP TABLE IF EXISTS " + tableName;
-					log.info("*********************************  Delete table contents and drop table: " + sql);
-					
-					
-					try {if (stmtRel != null) {stmtRel.close();}} catch (SQLException e) {}
-					stmtRel = connectionRel.createStatement();
-					try {
-						stmtRel.executeUpdate(sql);
-					} catch (Exception e) {
-						log.info("Error deleting table: " + e.getMessage());
-					}
-					log.info("userevent: " + request.getRemoteUser() + " : delete results : " + tableName + " in survey : "+ sId); 
-					lm.writeLog(sd, sId, request.getRemoteUser(), LogManager.DELETE, "Delete results: " + tableName  + " in survey : "+ sId, 0, request.getServerName());
+				} finally {
+					am.complete(sd, erasure);
 				}
 				
 				/*

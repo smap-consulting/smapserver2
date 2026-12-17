@@ -69,6 +69,7 @@ if (CONFIG.part === 'setup') {
 		check('error labelled', err.typeLabel && err.typeLabel !== err.type, err.typeLabel);
 		const conflict = issues.find(i => i.type === 'conflict' && i.survey === CONFIG.test.conflictSurvey);
 		check('unreviewed conflict listed', conflict, conflict ? conflict.item : 'none for ' + CONFIG.test.conflictSurvey);
+		check('conflict named by case, not instance id', conflict && !/^uuid:/.test(conflict.item), conflict ? conflict.item : '');
 		if (conflict) {
 			const m = conflict.fixUrl.match(/managed_forms\.html\?id=(\d+)&instanceid=(.+)$/);
 			check('conflict fixed in the console', m, conflict.fixUrl);

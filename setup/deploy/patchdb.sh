@@ -215,8 +215,6 @@ echo "select r.table_name from regions r where r.group_survey_ident is null and 
 done
 echo "delete from regions where group_survey_ident is null" | sudo -i -u postgres $PSQL -q -d survey_definitions
 
-echo "Archiving records in survey_definitions"
-cat ./archive.sql | sudo -i -u postgres $PSQL -q -d survey_definitions 2>&1 
 
 # Version 14.02
 if [ $version -lt "1402" ]

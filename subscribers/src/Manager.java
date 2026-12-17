@@ -350,6 +350,12 @@ public class Manager {
 			}
 
 			/*
+			 * Start the report file processor (Ingest module)
+			 */
+			ReportIngestProcessor reportIngest = new ReportIngestProcessor();
+			reportIngest.go(smapId, fileLocn, hostname);
+
+			/*
 			 * Start the message processors in the upload processor
 			 */
 			for(int i = 1; i <= MESSAGE_WORKERS; i++) {

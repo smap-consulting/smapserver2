@@ -1,0 +1,28 @@
+{
+	"name": "linked-references",
+	"group": "case-management",
+	"description": "References from case links (case setting Give access to linked cases). Two bundles, a and b, with the setting on for both. a1 is linked to b1 as related and a2 to a1 as a duplicate. Assigning a1 gives its assignee a reference to b1, marked as coming from a link, and none to a2; assigning b1 gives its assignee a reference to a1, the other way round. Reassigning a1 takes the first person's reference to b1 away, and a person assigned to a case is not also given a reference to it. Turning the setting off for a takes away the references a's assignees had, keeping those b's assignees have; removing the link takes away the rest. Keeps both surveys and the three records each run adds.",
+	"kind": "cm",
+	"harness": "linked-references.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "lr",
+	"survey": {
+		"name": "Linked references test",
+		"questions": [
+			{ "type": "text", "name": "lr_name", "label": "Name" }
+		]
+	},
+	"surveyB": {
+		"name": "Linked references test B",
+		"questions": [
+			{ "type": "text", "name": "lrb_name", "label": "Name" }
+		]
+	},
+	"users": { "a": "tom", "b": "sally1" },
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "submit", "wait": 120 },
+		{ "part": "assign", "wait": 120 },
+		{ "part": "remove", "wait": 120 }
+	]
+}

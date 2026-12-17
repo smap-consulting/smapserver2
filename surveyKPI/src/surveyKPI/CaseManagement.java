@@ -39,6 +39,7 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.ResultsDataSource;
 import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.managers.CaseManager;
+import org.smap.sdal.managers.LinkReferenceManager;
 import org.smap.sdal.managers.KeyManager;
 import org.smap.sdal.managers.LogManager;
 import org.smap.sdal.model.CMS;
@@ -394,7 +395,16 @@ public class CaseManagement extends Application {
 
 			int sId = GeneralUtilityMethods.getSurveyId(sd, groupSurveyIdent);
 			String msg = null;
-			cm.updateSettings(sd, request.getRemoteUser(), groupSurveyIdent, settings);
+			if(cm.updateSettings(sd, request.getRemoteUser(), groupSurveyIdent, settings)) {
+				// Linked references turned on or off: the bundle's links give, or stop giving, references
+				Connection cResults = ResultsDataSource.getConnection(connectionString);
+				try {
+					new LinkReferenceManager(localisation).syncBundle(sd, cResults, groupSurveyIdent,
+							request.getRemoteUser());
+				} finally {
+					ResultsDataSource.closeConnection(connectionString, cResults);
+				}
+			}
 			msg = localisation.getString("cm_s_updated");	
 			msg = msg.replace("%s1", groupSurveyIdent);
 			msg = msg.replace("%s2", new Gson().toJson(settings));

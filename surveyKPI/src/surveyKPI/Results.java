@@ -134,6 +134,8 @@ public class Results extends Application {
 			@QueryParam("regionShape") String regionShape,	// Or by the polygons of this geoshape question
 			@QueryParam("regionSurvey") String regionSurvey,	// In this survey of the bundle, default this survey
 			@QueryParam("regionLabel") String regionLabel,	// Question that labels those polygons
+			@QueryParam("regionOverlay") int regionOverlay,	// Or by the polygons of this map overlay
+			@QueryParam("regionMatch") String regionMatch,	// Matched by this question's answer, by location if not set
 			@QueryParam("geomname") boolean geomname,	// If true return the name of the geometry instead of geojson
 			@QueryParam("rId") int rId,				// Restrict results to a single record
 			@QueryParam("startDate") Date startDate,
@@ -232,7 +234,8 @@ public class Results extends Application {
 			}
 
 			// A map without a question that is grouped by regions counts the records in each region
-			boolean countOnly = qId <= 0 && (regionId > 0 || (regionShape != null && regionShape.length() > 0));
+			boolean countOnly = qId <= 0 && (regionId > 0 || regionOverlay > 0 || (regionShape != null && regionShape.length() > 0));
+			boolean matchByName = regionOverlay > 0 && regionMatch != null && regionMatch.length() > 0;
 			String recordsKey = localisation.getString("rg_records");
 			if(countOnly) {
 				fn = "count";
@@ -275,7 +278,32 @@ public class Results extends Application {
 			/*
 			 * Regions to group a map's records by, the tables and columns come from the database not the request
 			 */
-			if(regionId > 0 || (regionShape != null && regionShape.length() > 0)) {
+			QuestionInfo matchQ = null;		// The question whose answer names a record's overlay polygon
+			if(matchByName) {
+				matchQ = getRegionQuestion(sd, cResults, sId, regionMatch, localisation, tz, request.getRemoteUser(), lang, urlprefix, oId);
+				if(matchQ == null || GeneralUtilityMethods.isGeometry(matchQ.getType()) || "select".equals(matchQ.getType())) {
+					throw new ApplicationException(localisation.getString("ov_match").replace("%s1", GeneralUtilityMethods.getSafeText(regionMatch, true)));
+				}
+				group = matchQ;		// The answer places each record, a map's location question is not needed
+				hasGeo = true;		// Each area is returned with its polygon
+				groupId = matchQ.getQId();
+				hasGroup = true;
+				q.add(matchQ);
+				tables.add(matchQ.getTableName(), matchQ.getFId(), matchQ.getParentFId());
+				regionSource = new org.smap.sdal.managers.MapOverlayManager(localisation).getRegionSource(sd, oId, regionOverlay);
+				if(regionSource == null) {
+					log.info("Map overlay " + regionOverlay + " not found for survey " + sId + ", records not grouped");
+				}
+			} else if(regionOverlay > 0) {
+				if(group == null || !GeneralUtilityMethods.isGeometry(group.getType())) {
+					throw new ApplicationException(localisation.getString("rg_shape").replace("%s1", GeneralUtilityMethods.getSafeText(selectedGeomQuestion, true)));
+				}
+				tables.add(group.getTableName(), group.getFId(), group.getParentFId());
+				regionSource = new org.smap.sdal.managers.MapOverlayManager(localisation).getRegionSource(sd, oId, regionOverlay);
+				if(regionSource == null) {
+					log.info("Map overlay " + regionOverlay + " not found for survey " + sId + ", records not grouped");
+				}
+			} else if(regionId > 0 || (regionShape != null && regionShape.length() > 0)) {
 				if(group == null || !GeneralUtilityMethods.isGeometry(group.getType())) {
 					throw new ApplicationException(localisation.getString("rg_shape").replace("%s1", GeneralUtilityMethods.getSafeText(selectedGeomQuestion, true)));
 				}
@@ -485,9 +513,16 @@ public class Results extends Application {
 				 * Each record is counted in one region.  A line or polygon location is reduced to a point on it,
 				 * and a point on the edge shared by two regions goes to the one with the lower key
 				 */
-				sqlTables += ", lateral (select r.region_key, r.region_label, r.region_geom from " + regionSource + " r"
-						+ " where ST_Intersects(r.region_geom, ST_PointOnSurface(" + group.getTableName() + "." + group.getColumnName() + "))"
-						+ " order by r.region_key limit 1) rg";
+				if(matchByName) {
+					// The record's answer is the polygon's name, compared ignoring case and surrounding spaces
+					sqlTables += ", lateral (select r.region_key, r.region_label, r.region_geom from " + regionSource + " r"
+							+ " where lower(trim(r.region_name)) = lower(trim(" + group.getTableName() + "." + group.getColumnName() + "::text))"
+							+ " order by r.region_key limit 1) rg";
+				} else {
+					sqlTables += ", lateral (select r.region_key, r.region_label, r.region_geom from " + regionSource + " r"
+							+ " where ST_Intersects(r.region_geom, ST_PointOnSurface(" + group.getTableName() + "." + group.getColumnName() + "))"
+							+ " order by r.region_key limit 1) rg";
+				}
 			}
 			String sqlTableJoin = tables.getTableJoinSQL();
 			String sqlNoBad = tables.getNoBadClause();
@@ -673,7 +708,15 @@ public class Results extends Application {
 				
 				if(hasGroup) {
 					
-					if(group.getType().equals("select") && !group.isCompressed()) {
+					if(matchByName && regionSource != null) {
+						// Placed by its answer naming an overlay polygon, records whose answer names none are left out
+						theGeom = resultSet.getString("region_geom");
+						groupValue = resultSet.getString("region_key");
+						regionLabels.put(groupValue, resultSet.getString("region_label"));
+						if(groupValue != null && groupValue.trim().length() > 0) {
+							matchingGroups.add(timeValue + groupValue);
+						}
+					} else if(group.getType().equals("select") && !group.isCompressed()) {
 						ArrayList<OptionInfo> options = group.getOptions();
 						for(int i = 0; i < options.size(); i++) {
 							OptionInfo anOption = options.get(i);

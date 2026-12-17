@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.ResourceBundle;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.smap.sdal.Utilities.ApplicationException;
@@ -105,7 +106,7 @@ public class CaseManager {
 				 * Note the alerts are stored in separate records in the database so
 				 * they can be used in queries to find active notification alerts
 				 */
-				sql = "select id, name, period, filter "
+				sql = "select id, name, period, filter, since, unassigned "
 						+ "from cms_alert "
 						+ "where group_survey_ident = ? "
 						+ "order by name asc";
@@ -118,7 +119,9 @@ public class CaseManager {
 					alerts.add(new CaseManagementAlert(rs.getInt("id"), 
 							groupSurveyIdent, rs.getString("name"), 
 							rs.getString("period"),
-							rs.getString("filter")));
+							rs.getString("filter"),
+							rs.getString("since"),
+							rs.getBoolean("unassigned")));
 				}
 				
 				// Create the combined settings object
@@ -170,8 +173,8 @@ public class CaseManager {
 		
 		checkAlertFilter(sd, alert);
 
-		String sql = "insert into cms_alert (group_survey_ident, name, period, filter, changed_by, changed_ts) " +
-				" values (?, ?, ?, ?, ?, now());";
+		String sql = "insert into cms_alert (group_survey_ident, name, period, filter, since, unassigned, changed_by, changed_ts) " +
+				" values (?, ?, ?, ?, ?, ?, ?, now());";
 		
 		PreparedStatement pstmt = null;
 		
@@ -182,7 +185,9 @@ public class CaseManager {
 			pstmt.setString(2, alert.name);
 			pstmt.setString(3,  alert.period);
 			pstmt.setString(4,  alert.filter);
-			pstmt.setString(5,  user);
+			pstmt.setString(5,  alert.fromActivity() ? CaseManagementAlert.SINCE_ACTIVITY : CaseManagementAlert.SINCE_START);
+			pstmt.setBoolean(6,  alert.unassigned);
+			pstmt.setString(7,  user);
 
 			log.fine("SQL: " + pstmt.toString());
 			pstmt.executeUpdate();
@@ -210,6 +215,8 @@ public class CaseManager {
 				+ "name = ?,"
 				+ "period = ?,"
 				+ "filter = ?,"
+				+ "since = ?,"
+				+ "unassigned = ?,"
 				+ "changed_by = ?,"
 				+ "changed_ts = now() "
 				+ "where id = ?"; 
@@ -224,8 +231,10 @@ public class CaseManager {
 			pstmt.setString(2, alert.name);
 			pstmt.setString(3, alert.period);
 			pstmt.setString(4, alert.filter);
-			pstmt.setString(5, user);
-			pstmt.setInt(6, alert.id);
+			pstmt.setString(5, alert.fromActivity() ? CaseManagementAlert.SINCE_ACTIVITY : CaseManagementAlert.SINCE_START);
+			pstmt.setBoolean(6, alert.unassigned);
+			pstmt.setString(7, user);
+			pstmt.setInt(8, alert.id);
 
 			log.fine("SQL: " + pstmt.toString());
 			pstmt.executeUpdate();
@@ -281,7 +290,11 @@ public class CaseManager {
 	/*
 	 * Update a Case Management Setting
 	 */
-	public void updateSettings(Connection sd, 
+	/*
+	 * Returns true if the save turned linked references on or off, when the caller brings the bundle's link
+	 * references into line with LinkReferenceManager.syncBundle
+	 */
+	public boolean updateSettings(Connection sd, 
 			String user,
 			String group_survey_ident,
 			CaseManagementSettings settings) throws Exception {
@@ -311,6 +324,60 @@ public class CaseManager {
 			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
 			settings.multipleAssignees = existing != null && existing.settings != null
 					&& existing.settings.allowsMultipleAssignees() ? Boolean.TRUE : null;
+		}
+
+		/*
+		 * Linked references: kept as they are by a save that does not mention them
+		 */
+		boolean linkedReferencesChanged;
+		{
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			boolean before = existing != null && existing.settings != null && existing.settings.allowsLinkedReferences();
+			if(settings.linkedReferences == null) {
+				settings.linkedReferences = before ? Boolean.TRUE : null;
+			}
+			linkedReferencesChanged = before != settings.allowsLinkedReferences();
+		}
+
+		/*
+		 * Retention, kept as it is by a save that does not mention it
+		 */
+		if(settings.retentionMonths == null || settings.retentionAction == null) {
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			if(existing != null && existing.settings != null) {
+				if(settings.retentionMonths == null) {
+					settings.retentionMonths = existing.settings.retentionMonths;
+				}
+				if(settings.retentionAction == null) {
+					settings.retentionAction = existing.settings.retentionAction;
+				}
+			}
+		}
+		/*
+		 * Person roles, kept as they are by a save that does not mention them.  A change indexes the bundle's
+		 * existing records again.
+		 */
+		boolean rolesChanged = false;
+		{
+			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
+			java.util.List<org.smap.sdal.model.PersonRole> before = existing != null && existing.settings != null
+					? existing.settings.personRoles : null;
+			if(settings.personRoles == null) {
+				settings.personRoles = before;
+			} else {
+				new PersonIndexManager(localisation).checkRoles(sd, group_survey_ident, settings.personRoles);
+				String b = before == null || before.isEmpty() ? "[]" : gson.toJson(before);
+				rolesChanged = !b.equals(gson.toJson(settings.personRoles));
+			}
+		}
+
+		if(settings.retentionMonths != null && (settings.retentionMonths < 0 || settings.retentionMonths > 1200)) {
+			throw new ApplicationException(localisation.getString("rt_months"));
+		}
+		if(settings.retentionAction != null && !settings.retentionAction.isEmpty()
+				&& !CaseManagementSettings.RETAIN_DELETE.equals(settings.retentionAction)
+				&& !CaseManagementSettings.RETAIN_ANONYMISE.equals(settings.retentionAction)) {
+			throw new ApplicationException(localisation.getString("rt_action"));
 		}
 		
 		String sql = "update cms_setting "
@@ -344,12 +411,15 @@ public class CaseManager {
 				log.fine("SQL: " + pstmt.toString());
 				pstmt.executeUpdate();
 			}
+			if(rolesChanged) {
+				new PersonIndexManager(localisation).rolesChanged(sd, group_survey_ident, settings.personRoles);
+			}
 			
 		}  finally {		
 			try {if (pstmt != null) {pstmt.close();} } catch (SQLException e) {	}
 			
 		}
-
+		return linkedReferencesChanged;
 	}
 	
 	/*
@@ -499,6 +569,61 @@ public class CaseManager {
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 		}
 		return item;
+	}
+
+	/*
+	 * A name for a record that people can recognise, for messages and history: its instance name, else its key,
+	 * else its record number.  The latest version of the record is used.  The instance id if it is not found.
+	 */
+	public String getCaseName(Connection cResults, String tableName, String instanceId) {
+		String name = instanceId;
+		if(tableName == null || instanceId == null) {
+			return name;
+		}
+		boolean hasHrk = false;
+		try {
+			hasHrk = GeneralUtilityMethods.hasColumn(cResults, tableName, "_hrk");
+		} catch (Exception e) {
+			hasHrk = false;
+		}
+		String sql = "select instancename, " + (hasHrk ? "_hrk" : "null as _hrk") + ", prikey from " + tableName
+				+ " where _thread = (select _thread from " + tableName + " where instanceid = ? limit 1)"
+				+ " order by prikey desc limit 1";
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+			pstmt.setString(1, instanceId);
+			ResultSet rs = pstmt.executeQuery();
+			if(rs.next()) {
+				String instanceName = rs.getString(1);
+				String hrk = rs.getString(2);
+				if(instanceName != null && instanceName.trim().length() > 0) {
+					name = instanceName.trim();
+				} else if(hrk != null && hrk.trim().length() > 0) {
+					name = hrk.trim();
+				} else {
+					name = String.valueOf(rs.getInt(3));
+				}
+			}
+		} catch (Exception e) {
+			log.log(Level.INFO, "Case name for " + instanceId + " not found: " + e.getMessage());
+		}
+		return name;
+	}
+
+	/*
+	 * True if the case the record belongs to is closed, judged by the latest version of the record
+	 */
+	public boolean isClosed(Connection cResults, String tableName, String instanceId) throws SQLException {
+		if(tableName == null || instanceId == null || !GeneralUtilityMethods.hasColumn(cResults, tableName, "_case_closed")) {
+			return false;
+		}
+		String sql = "select _case_closed is not null from " + tableName
+				+ " where _thread = (select _thread from " + tableName + " where instanceid = ? limit 1)"
+				+ " and not _bad order by prikey desc limit 1";
+		try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+			pstmt.setString(1, instanceId);
+			ResultSet rs = pstmt.executeQuery();
+			return rs.next() && rs.getBoolean(1);
+		}
 	}
 
 	public ArrayList<CaseCount> getOpenClosed(Connection sd, Connection cResults,
@@ -867,7 +992,7 @@ public class CaseManager {
 						+ "values ((select id from users where ident = ?), ?, ?, ?, ?, 'owner', false, ?, ?, ?) "
 						+ "on conflict (assignee_ident, group_survey_ident, thread) do update set "		// A reference becomes an owner
 						+ "access = 'owner', read_only = false, survey_ident = excluded.survey_ident, "
-						+ "source = excluded.source, created_by = excluded.created_by, via_role = excluded.via_role")) {
+						+ "source = excluded.source, created_by = excluded.created_by, via_role = excluded.via_role, via_link = null")) {
 					for(String u : removed) {
 						del.setString(1, groupSurveyIdent);
 						del.setString(2, thread);
@@ -918,6 +1043,20 @@ public class CaseManager {
 				MessagingManager mm = new MessagingManager(null);
 				for(String u : removed) {
 					mm.userChange(sd, u);
+				}
+
+				/*
+				 * References to linked cases follow who owns the case.  A failure there is logged and undone
+				 * without stopping the assignment.
+				 */
+				java.sql.Savepoint sp = sd.setSavepoint();
+				try {
+					new LinkReferenceManager(localisation).syncAround(sd, cResults, groupSurveyIdent, tablename, thread,
+							requestingUser);
+					sd.releaseSavepoint(sp);
+				} catch (Exception e) {
+					log.log(java.util.logging.Level.SEVERE, "Link references", e);
+					try { sd.rollback(sp); } catch (SQLException ex) {}
 				}
 			}
 

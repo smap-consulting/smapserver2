@@ -8,7 +8,14 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.logging.Logger;
 
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
@@ -24,6 +31,10 @@ import org.smap.sdal.model.TaskItemChange;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 
 /*****************************************************************************
@@ -69,6 +80,11 @@ public class RecordEventManager {
 	public static String CASE_CLOSED = "case_closed";		// A change of status closed the case
 	public static String CASE_REOPENED = "case_reopened";	// A change of status opened a closed case again
 	
+	// Events that count as activity on a case, for alerts timed from the last activity.  Alerts,
+	// notifications and messages sent by the server are not activity
+	public static final String[] ACTIVITY_EVENTS = {"created", "changes", "assigned", "task", "inbound_msg",
+			"email_reply", "restored", "new_case", "case_reopened"};
+
 	public static String STATUS_SUCCESS = "success";
 	public static String STATUS_NEW = "new";
 	public static String STATUS_UNRESOLVED = "unresolved";
@@ -386,6 +402,20 @@ public class RecordEventManager {
 	public ArrayList<DataItemChangeEvent> getChangeEvents(Connection sd, String tz, String tableName, 
 			String key,
 			boolean forDevice) throws SQLException {
+		return getEvents(sd, tz, tableName, key, 0, forDevice);
+	}
+
+	/*
+	 * The events kept for a case whose data was erased, without their content
+	 */
+	public ArrayList<DataItemChangeEvent> getErasedEvents(Connection sd, String tz, int erasureId, String key) throws SQLException {
+		return getEvents(sd, tz, null, key, erasureId, false);
+	}
+
+	private ArrayList<DataItemChangeEvent> getEvents(Connection sd, String tz, String tableName, 
+			String key,
+			int erasureId,
+			boolean forDevice) throws SQLException {
 		
 		ArrayList<DataItemChangeEvent> events = new ArrayList<DataItemChangeEvent> ();
 		
@@ -408,6 +438,7 @@ public class RecordEventManager {
 				+ "re.change_survey_version, "
 				+ "re.agent, "
 				+ "re.change_set, "
+				+ "re.redacted_at is not null as redacted, "
 				/*
 				 * The application's name if it is still registered, so a person reading a record's
 				 * history sees what acted rather than an identifier. The id stays in the column and
@@ -419,7 +450,7 @@ public class RecordEventManager {
 				+ "to_char(timezone(?, re.event_time), 'YYYY-MM-DD HH24:MI:SS') as event_time "
 				+ "from record_event re "
 				+ "left join oauth_client c on c.client_id = re.agent "
-				+ "where re.table_name = ? "
+				+ (erasureId > 0 ? "where re.erasure_id = ? " : "where re.table_name = ? and re.erased_at is null ")
 				+ "and re.key = ? "
 				+ "order by re.event_time desc";
 		PreparedStatement pstmt = null;
@@ -429,7 +460,11 @@ public class RecordEventManager {
 		try {
 			pstmt = sd.prepareStatement(sql);
 			pstmt.setString(1, tz);
-			pstmt.setString(2, tableName);
+			if(erasureId > 0) {
+				pstmt.setInt(2, erasureId);
+			} else {
+				pstmt.setString(2, tableName);
+			}
 			pstmt.setString(3, key);
 			log.fine("Get changes: " + pstmt.toString());
 			ResultSet rs = pstmt.executeQuery();
@@ -438,6 +473,7 @@ public class RecordEventManager {
 				event.id = rs.getInt("id");
 				event.event = rs.getString("event");
 				event.userName = GeneralUtilityMethods.getUserName(sd, rs.getInt("changed_by"));
+				event.redacted = rs.getBoolean("redacted");
 				
 				String changes = rs.getString("changes");
 				if(changes != null) {
@@ -555,6 +591,7 @@ public class RecordEventManager {
 				+ "to_char(timezone(?, event_time), 'YYYY-MM-DD HH24:MI:SS') as event_time "
 				+ "from record_event "
 				+ "where table_name = ? "
+				+ "and erased_at is null "
 				+ "and ((event = 'created' and change_survey = ?) or (event = 'changes' and change_survey = ?)) ");
 		PreparedStatement pstmt = null;
 		
@@ -649,20 +686,195 @@ public class RecordEventManager {
 		}
 	}
 
-	public void deleteTableEvents(Connection sd, String tableName) throws SQLException {
-		
-		String sql = "delete from record_event where table_name = ?";
-		PreparedStatement pstmt = null;
-		
-		try {
-			pstmt = sd.prepareStatement(sql);
-			pstmt.setString(1, tableName);
-			log.fine("Delete record events for a table: " + pstmt.toString());
-			pstmt.executeUpdate();
-			
-		} finally {
-			if(pstmt != null) try{pstmt.close();}catch(Exception e) {};
+	/*
+	 * What is kept of an event when its content is removed.  Kept: what happened, when, by whom, which
+	 * questions changed and the state of tasks.  Removed: answer values, message text and addresses,
+	 * task names and comments, notification content and free text.  Anything not listed here goes,
+	 * so a field added to these objects later is removed until it is added to a list.
+	 */
+	private static final Set<String> KEEP_CHANGES = new HashSet<>(java.util.Arrays.asList(
+			"col", "displayName", "type", "rows", "changes", "items", "kind", "name", "repeat", "repeatTable",
+			"table", "openedInstance", "savedInstance", "theirsInstance", "theirsUser", "theirsTime",
+			"resolvedBy", "resolvedTime"));
+	private static final Set<String> KEEP_TASK = new HashSet<>(java.util.Arrays.asList(
+			"taskId", "assignmentId", "taskEvents", "when", "status", "assigned", "schedule_at",
+			"schedule_finish", "assign_auto"));
+	private static final Set<String> KEEP_MESSAGE = new HashSet<>(java.util.Arrays.asList(
+			"channel", "inbound", "ts", "sentAt"));
+	private static final Set<String> KEEP_NOTIFICATION = new HashSet<>(java.util.Arrays.asList(
+			"target"));
+	private static final Set<String> KEEP_CASE_STATE = new HashSet<>(java.util.Arrays.asList(
+			"instance", "from", "to", "caseSurvey"));
+	private static final Pattern ATTACHMENT = Pattern.compile("attachments/[A-Za-z0-9_\\-]+/[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9]+)?");
+
+	/*
+	 * Remove the content of the events of some records of a table, keeping the facts of what happened
+	 * Records are identified by their thread, which is the key of their events
+	 * Returns the attachments the events referred to, such as files sent with notifications and email
+	 *  replies, so the caller can remove them
+	 */
+	public Set<String> redactEvents(Connection sd, String tableName, Collection<String> threads) throws SQLException {
+		if(threads == null || threads.isEmpty()) {
+			redactedCount = 0;
+			return new LinkedHashSet<>();
 		}
+		return redact(sd, tableName, threads, 0);
+	}
+
+	/*
+	 * Remove the content of every event of a table whose data is being erased
+	 * The events are kept, marked as erased and linked to the record of the erasure, and can no longer be changed
+	 * Who had a closed case is also removed, the case summary keeps them as user ids
+	 */
+	public Set<String> eraseTableEvents(Connection sd, String tableName, int erasureId) throws SQLException {
+		return redact(sd, tableName, null, erasureId);
+	}
+
+	/*
+	 * As eraseTableEvents, for some cases of the table
+	 */
+	public Set<String> eraseThreadEvents(Connection sd, String tableName, Collection<String> threads, int erasureId) throws SQLException {
+		return redact(sd, tableName, threads, erasureId);
+	}
+
+	/*
+	 * The number of events the last redaction changed
+	 */
+	public int getRedactedCount() {
+		return redactedCount;
+	}
+	private int redactedCount = 0;
+
+	private Set<String> redact(Connection sd, String tableName, Collection<String> threads, int erasureId) throws SQLException {
+
+		Set<String> attachments = new LinkedHashSet<>();
+		boolean erase = erasureId > 0;
+
+		String sql = "select id, event, changes, task, message, notification, description "
+				+ "from record_event "
+				+ "where table_name = ? "
+				+ (threads != null ? "and key = any(?) " : "")
+				+ (erase ? "and erased_at is null" : "and redacted_at is null and erased_at is null");
+		String sqlUpdate = "update record_event set "
+				+ "changes = ?, "
+				+ "task = ?, "
+				+ "message = ?, "
+				+ "notification = ?, "
+				+ "description = ?, "
+				+ "msg = null, "
+				+ "redacted_at = coalesce(redacted_at, now()) "
+				+ (erase ? ", erased_at = now(), erasure_id = ? " : "")
+				+ "where id = ?";
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql);
+				PreparedStatement pstmtUpdate = sd.prepareStatement(sqlUpdate)) {
+
+			pstmt.setString(1, tableName);
+			if(threads != null) {
+				pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
+			}
+			ResultSet rs = pstmt.executeQuery();
+			int count = 0;
+			while(rs.next()) {
+				String event = rs.getString("event");
+				String changes = rs.getString("changes");
+				String task = rs.getString("task");
+				String message = rs.getString("message");
+				String notification = rs.getString("notification");
+				String description = rs.getString("description");
+
+				findAttachments(message, attachments);
+				findAttachments(notification, attachments);
+
+				/*
+				 * The close and reopen events hold who had the case, so it can be given back on reopen,
+				 * and their description says which status closed it.  Neither is about the subject.
+				 * When the data is erased the case cannot be reopened so who had it is removed.
+				 */
+				boolean caseState = CASE_CLOSED.equals(event) || CASE_REOPENED.equals(event);
+				String keptChanges;
+				if(caseState) {
+					keptChanges = erase ? keepOnly(changes, KEEP_CASE_STATE) : changes;
+				} else {
+					keptChanges = keepOnly(changes, KEEP_CHANGES);
+				}
+
+				int idx = 1;
+				pstmtUpdate.setString(idx++, keptChanges);
+				pstmtUpdate.setString(idx++, keepOnly(task, KEEP_TASK));
+				pstmtUpdate.setString(idx++, keepOnly(message, KEEP_MESSAGE));
+				pstmtUpdate.setString(idx++, keepOnly(notification, KEEP_NOTIFICATION));
+				pstmtUpdate.setString(idx++, caseState ? description : null);
+				if(erase) {
+					pstmtUpdate.setInt(idx++, erasureId);
+				}
+				pstmtUpdate.setInt(idx++, rs.getInt("id"));
+				pstmtUpdate.executeUpdate();
+				count++;
+			}
+			redactedCount = count;
+			log.info((erase ? "Erased" : "Removed") + " the content of " + count + " events of " + tableName);
+		}
+		return attachments;
+	}
+
+	private void findAttachments(String json, Set<String> attachments) {
+		if(json != null) {
+			Matcher m = ATTACHMENT.matcher(json);
+			while(m.find()) {
+				attachments.add(m.group());
+			}
+		}
+	}
+
+	/*
+	 * Keep only the listed members of a JSON value, at every level
+	 * Null if the value is empty or cannot be read, as content that cannot be read cannot be checked
+	 */
+	private String keepOnly(String json, Set<String> keep) {
+		if(json == null) {
+			return null;
+		}
+		try {
+			JsonElement e = JsonParser.parseString(json);
+			JsonElement out = keepOnly(e, keep);
+			return out == null ? null : out.toString();
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private JsonElement keepOnly(JsonElement e, Set<String> keep) {
+		if(e == null || e.isJsonNull()) {
+			return null;
+		} else if(e.isJsonObject()) {
+			JsonObject out = new JsonObject();
+			for(Map.Entry<String, JsonElement> m : e.getAsJsonObject().entrySet()) {
+				if(keep.contains(m.getKey())) {
+					JsonElement v = m.getValue();
+					if(v.isJsonObject() || v.isJsonArray()) {
+						v = keepOnly(v, keep);
+					}
+					if(v != null) {
+						out.add(m.getKey(), v);
+					}
+				}
+			}
+			return out;
+		} else if(e.isJsonArray()) {
+			JsonArray out = new JsonArray();
+			for(JsonElement v : e.getAsJsonArray()) {
+				if(v.isJsonObject() || v.isJsonArray()) {
+					JsonElement k = keepOnly(v, keep);
+					if(k != null) {
+						out.add(k);
+					}
+				}
+				// A bare value in a list is content, such as an address or a file, not structure
+			}
+			return out;
+		}
+		return null;		// A bare value at the top is content
 	}
 
 }

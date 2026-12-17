@@ -1,0 +1,23 @@
+{
+	"name": "legal-hold",
+	"group": "data-protection",
+	"description": "Legal hold (docs admin-data-protection.rst, 27.01). A hold on the bundle, then on one case, must stop the survey's results being deleted, and the case hold must stop the case being redacted. A hold needs a reason and is not placed twice. The case hold and its release show in the case's history. Once released the results can be deleted, which the test does at the end of each run. Needs a security manager who is an organisation administrator and data protection officer, in an organisation with redaction enabled.",
+	"kind": "cm",
+	"harness": "legal-hold.js",
+	"page": "/app/tasks/managed_forms.html",
+	"prefix": "lh",
+	"survey": {
+		"name": "Legal hold test",
+		"questions": [
+			{ "type": "text", "name": "lh_name", "label": "Name", "pii": "pii" },
+			{ "type": "text", "name": "lh_note", "label": "Note" }
+		]
+	},
+	"parts": [
+		{ "part": "setup" },
+		{ "part": "submit", "wait": 120 },
+		{ "part": "bundle" },
+		{ "part": "case" },
+		{ "part": "release" }
+	]
+}

@@ -30,6 +30,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
 
+import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.AuthorisationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
@@ -166,16 +167,22 @@ public class RightToBeForgotten extends Application {
 			RTBFManager rtbf = new RTBFManager();
 			int affected = rtbf.process(sd, cResults,
 					request.getRemoteUser(),
-					targets);
+					targets,
+					GeneralUtilityMethods.getBasePath(request));
 
 			String note = "RTBF redact: " + targets.size() + " submission(s) selected, "
-					+ affected + " row(s) redacted";
+					+ affected + " row(s) redacted, " + rtbf.getFilesRemoved() + " file(s) removed";
 			lm.writeLogOrganisation(sd, oId, request.getRemoteUser(), LogManager.ERASE, note, affected);
 
 			return Response.ok("{\"affected\":" + affected + "}").build();
 
 		} catch (AuthorisationException e) {
 			throw e;		// Refused access is a 403, not a server error
+		} catch (ApplicationException e) {
+			// Such as a record under legal hold
+			return Response.status(Status.CONFLICT)
+					.entity("{\"error\":\"" + e.getMessage().replace("\"", "'") + "\"}")
+					.build();
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "RTBF redact failed", e);
 			return Response.status(Status.INTERNAL_SERVER_ERROR)

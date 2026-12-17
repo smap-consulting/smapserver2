@@ -40,4 +40,5 @@ public class DataItemChangeEvent {
 	 * can be undone as the single action it was.
 	 */
 	public String changeSet;
+	public boolean redacted;				// The content of the event was removed, only what happened is kept
 }

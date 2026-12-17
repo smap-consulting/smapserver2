@@ -1,0 +1,297 @@
+{
+  "name": "codebook-frequencies",
+  "description": "Frequencies in the codebook (smapserver2 928adc7df, 023fa63d8; prop-smapserver 517ecf300, b5b458d4d; January release). Twelve records with known answers are counted: choice counts and percents, answers outside a select one's list as other values, a select multiple stored in one column, number statistics, date range, text answered only, repeat rows counted through their record, and a record marked deleted left out. Counts from 1 to 4 are shown as <5 and a count that would give one away as hidden, unless showSmall is set. The page shows them when the switch is turned on, and the pdf and DDI export include them when asked. The survey and its 13 records are kept (the 13th is marked deleted). Role row and column filters are not covered here as the test runs as a super user, who is not filtered.",
+  "kind": "cm",
+  "harness": "codebook-frequencies.js",
+  "page": "/app/tasks/managed_forms.html",
+  "prefix": "cbf",
+  "survey": {
+    "name": "Codebook frequency test",
+    "choices": {
+      "regions": [
+        {
+          "value": "north",
+          "label": "North"
+        },
+        {
+          "value": "south",
+          "label": "South"
+        }
+      ],
+      "yes_no": [
+        {
+          "value": "yes",
+          "label": "Yes"
+        },
+        {
+          "value": "no",
+          "label": "No"
+        }
+      ],
+      "colours": [
+        {
+          "value": "red",
+          "label": "Red"
+        },
+        {
+          "value": "blue",
+          "label": "Blue"
+        },
+        {
+          "value": "green",
+          "label": "Green"
+        }
+      ]
+    },
+    "questions": [
+      {
+        "type": "select_one regions",
+        "name": "f_region",
+        "label": "Region"
+      },
+      {
+        "type": "select_one yes_no",
+        "name": "f_yes",
+        "label": "Yes or no"
+      },
+      {
+        "type": "select_multiple colours",
+        "name": "f_colours",
+        "label": "Colours"
+      },
+      {
+        "type": "integer",
+        "name": "f_age",
+        "label": "Age"
+      },
+      {
+        "type": "date",
+        "name": "f_when",
+        "label": "When"
+      },
+      {
+        "type": "text",
+        "name": "f_text",
+        "label": "Text"
+      },
+      {
+        "type": "begin repeat",
+        "name": "f_items",
+        "label": "Items"
+      },
+      {
+        "type": "text",
+        "name": "f_item",
+        "label": "Item"
+      },
+      {
+        "type": "end repeat",
+        "name": "",
+        "label": ""
+      }
+    ]
+  },
+  "records": [
+    {
+      "id": 1,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red blue green",
+      "f_age": "10",
+      "f_when": "2026-01-01",
+      "f_text": "text 1",
+      "items": 2
+    },
+    {
+      "id": 2,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red blue green",
+      "f_age": "20",
+      "f_when": "2026-01-02",
+      "f_text": "text 2",
+      "items": 2
+    },
+    {
+      "id": 3,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red blue",
+      "f_age": "30",
+      "f_when": "2026-01-03",
+      "f_text": "text 3",
+      "items": 2
+    },
+    {
+      "id": 4,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red blue",
+      "f_age": "40",
+      "f_when": "2026-01-04",
+      "f_text": "text 4",
+      "items": 2
+    },
+    {
+      "id": 5,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red blue",
+      "f_age": "50",
+      "f_when": "2026-01-05",
+      "f_text": "text 5",
+      "items": 2
+    },
+    {
+      "id": 6,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red blue",
+      "f_age": "60",
+      "f_when": "2026-01-06",
+      "f_text": "text 6",
+      "items": 2
+    },
+    {
+      "id": 7,
+      "f_region": "north",
+      "f_yes": "yes",
+      "f_colours": "red",
+      "f_age": "70",
+      "f_when": "2026-01-07",
+      "f_text": "text 7",
+      "items": 1
+    },
+    {
+      "id": 8,
+      "f_region": "south",
+      "f_yes": "yes",
+      "f_colours": "red",
+      "f_age": "80",
+      "f_when": "2026-01-08",
+      "f_text": "text 8",
+      "items": 1
+    },
+    {
+      "id": 9,
+      "f_region": "south",
+      "f_yes": "yes",
+      "f_colours": "red",
+      "f_age": "90",
+      "f_when": "2026-01-09",
+      "f_text": "text 9",
+      "items": 1
+    },
+    {
+      "id": 10,
+      "f_region": "south",
+      "f_yes": "no",
+      "f_colours": "red",
+      "f_age": "100",
+      "f_when": "2026-01-10",
+      "f_text": "text 10",
+      "items": 1
+    },
+    {
+      "id": 11,
+      "f_region": "south",
+      "f_yes": "no",
+      "f_colours": "red",
+      "f_age": "110",
+      "f_when": "2026-01-11",
+      "f_text": "",
+      "items": 1
+    },
+    {
+      "id": 12,
+      "f_region": "east",
+      "f_yes": "no",
+      "f_colours": "red",
+      "f_age": "120",
+      "f_when": "2026-01-12",
+      "f_text": "",
+      "items": 1
+    }
+  ],
+  "deleted": {
+    "id": 13,
+    "f_region": "north",
+    "f_yes": "yes",
+    "f_colours": "red",
+    "f_age": "999",
+    "f_when": "2026-02-01",
+    "f_text": "deleted",
+    "items": 3
+  },
+  "expect": {
+    "records": 12,
+    "itemRows": 18,
+    "hidden": {
+      "f_region": {
+        "north": "7:58.33",
+        "south": "FEW",
+        "other": "FEW"
+      },
+      "f_yes": {
+        "yes": "HIDDEN",
+        "no": "FEW",
+        "other": "0"
+      },
+      "f_colours": {
+        "red": "12:100",
+        "blue": "6:50",
+        "green": "FEW"
+      }
+    },
+    "shown": {
+      "f_region": {
+        "north": 7,
+        "south": 4,
+        "other": 1
+      },
+      "f_yes": {
+        "yes": 9,
+        "no": 3
+      },
+      "f_colours": {
+        "red": 12,
+        "blue": 6,
+        "green": 2
+      }
+    },
+    "age": {
+      "min": 10,
+      "max": 120,
+      "mean": 65,
+      "median": 65,
+      "sd": 36.06
+    },
+    "when": {
+      "first": "2026-01-01",
+      "last": "2026-01-12"
+    },
+    "text": {
+      "answered": 10,
+      "missing": 2
+    },
+    "item": {
+      "answered": 18,
+      "missing": 0
+    }
+  },
+  "parts": [
+    {
+      "part": "setup",
+      "wait": 120
+    },
+    {
+      "part": "api"
+    },
+    {
+      "part": "files"
+    },
+    {
+      "part": "page"
+    }
+  ]
+}

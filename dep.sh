@@ -33,14 +33,6 @@ mvn clean install
 cd ..
 
 #
-# codebook jar
-#
-cd codebook
-mvn clean install
-cd ..
-cp codebook/target/codebook.jar ~/deploy/smap/deploy/version1
-
-#
 # surveyMobileAPI war file
 #
 cd surveyMobileAPI

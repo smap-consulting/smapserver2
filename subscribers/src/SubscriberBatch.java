@@ -27,6 +27,11 @@ import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.legacy.IE;
 import org.smap.sdal.legacy.SurveyInstance;
 import org.smap.sdal.legacy.SurveyTemplate;
+import org.smap.sdal.Utilities.ApplicationException;
+import org.smap.sdal.managers.AuditManager;
+import org.smap.sdal.managers.LogRetentionManager;
+import org.smap.sdal.managers.RetentionManager;
+import org.smap.sdal.managers.StoragePurgeManager;
 import org.smap.sdal.managers.ActionManager;
 import org.smap.sdal.managers.ForeignKeyManager;
 import org.smap.sdal.managers.KeyManager;
@@ -37,6 +42,7 @@ import org.smap.sdal.managers.MessagingManager;
 import org.smap.sdal.managers.MessagingManagerApply;
 import org.smap.sdal.managers.NotificationManager;
 import org.smap.sdal.managers.RecordEventManager;
+import org.smap.sdal.model.CaseManagementAlert;
 import org.smap.sdal.managers.ServerManager;
 import org.smap.sdal.managers.Dhis2ExportManager;
 import org.smap.sdal.managers.Dhis2MapManager;
@@ -99,6 +105,7 @@ public class SubscriberBatch {
 	boolean mediaCheckDone = false;
 	boolean forDevice = false;			// URL prefixes should be in the client format
 	int infrequentRefreshInterval = 0;	// Only refresh timezone when this gets to 0, do it first time the batch job is run
+	long lastRetentionRun = 0;			// Retention is applied once a day, the first time soon after start
 	int deviceRefreshInterval = 10;		// Only refresh devices once every 10 times through
 	String reportedDeviceServerNames = null;	// Report the device host names only when they change
 	ArrayList<String> cachedDeviceServerNames = null;	// Host names derived from submissions
@@ -400,6 +407,17 @@ public class SubscriberBatch {
 				applyServerCalculateNotifications(dbc.sd, dbc.results, basePath, serverName);
 				syncSharePointLists(dbc.sd, localisation);
 				syncDhis2Resources(dbc.sd, localisation);
+
+				// Dispose of cases whose bundle's retention period has passed, once a day
+				if(System.currentTimeMillis() - lastRetentionRun > 24L * 3600 * 1000) {
+					lastRetentionRun = System.currentTimeMillis();
+					int disposed = new RetentionManager(localisation).disposeAll(dbc.sd, dbc.results, basePath);
+					if(disposed > 0) {
+						log.info("Retention: " + disposed + " cases disposed of");
+					}
+					applyLogRetention(dbc.sd, localisation);
+					purgeErasedStorage(dbc.sd, localisation, basePath);
+				}
 				exportDhis2Data(dbc.sd, dbc.results);
 				
 				// Delete linked csv files logically deleted more than 10 minutes age
@@ -491,6 +509,9 @@ public class SubscriberBatch {
 
 					// Prune fire-once alert guards for cases that are now closed
 					pruneClosedCaseAlerts(dbc.results);
+
+					// Remove the audit of erasures older than the server keeps it
+					purgeOldAudit(dbc.sd, localisation);
 
 					// Clear out OAuth clients that registered and were never used, and spent codes
 					reapOAuth(dbc.sd);
@@ -698,6 +719,9 @@ public class SubscriberBatch {
 			
 			ServerManager server = new ServerManager();
 			ServerData sdata = server.getServer(sd, localisation);
+			if(!sdata.allow_erase) {
+				return;		// Erasing is turned off, deleted surveys are kept until it is turned on
+			}
 			int interval = sdata.keep_erased_days;
 			if(interval <= 0) {
 				interval = 100;		// Default to 100
@@ -801,7 +825,12 @@ public class SubscriberBatch {
 				String surveyDisplayName = rs.getString("display_name");
 
 				log.fine("######### Erasing: " + surveyDisplayName + " which was deleted on " +  deletedDate);
-				sm.deleteSurvey(sd, cResults, "auto erase", projectId, sId, surveyIdent, surveyDisplayName, basePath, true, "yes");
+				try {
+					sm.deleteSurvey(sd, cResults, "auto erase", projectId, sId, surveyIdent, surveyDisplayName, basePath, true, "yes");
+				} catch (ApplicationException e) {
+					// Under legal hold, it is erased once the hold is released
+					log.info("Not erased: " + surveyDisplayName + " : " + e.getMessage());
+				}
 			}
 
 
@@ -864,6 +893,48 @@ public class SubscriberBatch {
 		} finally {
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 
+		}
+	}
+
+	/*
+	 * Archive and remove log entries, user trails and report files older than the server keeps them
+	 */
+	private void applyLogRetention(Connection sd, ResourceBundle localisation) {
+		try {
+			ServerData sdata = new ServerManager().getServer(sd, localisation);
+			new LogRetentionManager().apply(sd, sdata);
+			int reports = new org.smap.sdal.ingest.ReportUploadManager().purgeFiles(sd, sdata.keep_report_days);
+			if(reports > 0) {
+				log.info("Report retention: " + reports + " report files removed");
+			}
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+		}
+	}
+
+	/*
+	 * Remove the S3 copies of files of surveys and organisations erased more than keep_purge_days ago
+	 */
+	private void purgeErasedStorage(Connection sd, ResourceBundle localisation, String basePath) {
+		try {
+			ServerData sdata = new ServerManager().getServer(sd, localisation);
+			StoragePurgeManager spm = new StoragePurgeManager();
+			spm.purge(sd, basePath, sdata.keep_purge_days);
+			spm.sweep(sd, basePath, sdata.keep_purge_days);
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+		}
+	}
+
+	/*
+	 * Remove the audit of erased data once it is older than the server's keep_audit_years
+	 */
+	private void purgeOldAudit(Connection sd, ResourceBundle localisation) {
+		try {
+			ServerData sdata = new ServerManager().getServer(sd, localisation);
+			new AuditManager().purgeOld(sd, sdata.keep_audit_years);
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
 		}
 	}
 
@@ -1380,6 +1451,7 @@ public class SubscriberBatch {
 		 * SQL to get the alerts
 		 */
 		String sql = "select distinct a.id as a_id, a.group_survey_ident, a.name, a.period, a.filter,"
+				+ "a.since, a.unassigned, "
 				+ "f.table_name "
 				+ "from cms_alert a, survey s, form f "
 				+ "where f.s_id = s.s_id "
@@ -1422,11 +1494,27 @@ public class SubscriberBatch {
 				+ "values (?, ?, ?, ?, now()) "
 				+ "on conflict (a_id, table_name, thread) do nothing";
 		PreparedStatement pstmtTriggered = null;
+
+		// An alert timed from the last activity fires again once there has been activity since it last fired
+		// The where clause stops a second server firing it again for the same quiet spell
+		String sqlRearm = "insert into case_alert_triggered (a_id, table_name, thread, final_status, alert_sent) "
+				+ "values (?, ?, ?, ?, now()) "
+				+ "on conflict (a_id, table_name, thread) do update set alert_sent = now(), final_status = excluded.final_status "
+				+ "where case_alert_triggered.alert_sent < ?";
+		PreparedStatement pstmtRearm = null;
+
+		// The last activity recorded in each case's history
+		String sqlActivity = "select key, max(event_time) from record_event "
+				+ "where table_name = ? and key = any(?) and event = any(?) "
+				+ "group by key";
+		PreparedStatement pstmtActivity = null;
 		
 		try {
 			
 			pstmtSettings = sd.prepareStatement(sqlSettings);
 			pstmtTriggered = cResults.prepareStatement(sqlTriggered);
+			pstmtRearm = cResults.prepareStatement(sqlRearm);
+			pstmtActivity = sd.prepareStatement(sqlActivity);
 			pstmtNotifications = sd.prepareStatement(sqlNotifications);
 			
 			// 1. Get case management alerts 
@@ -1442,6 +1530,8 @@ public class SubscriberBatch {
 				String table = rs.getString("table_name");
 				String period = rs.getString("period");	
 				String filter = rs.getString("filter");
+				boolean fromActivity = CaseManagementAlert.SINCE_ACTIVITY.equals(rs.getString("since"));
+				boolean unassignedOnly = rs.getBoolean("unassigned");
 				int oId = GeneralUtilityMethods.getOrganisationIdForGroupSurveyIdent(sd, groupSurveyIdent);
 				
 				if(!isValidPeriod(period)) {
@@ -1484,15 +1574,27 @@ public class SubscriberBatch {
 						
 						/*
 						 * Find records in the case that match this alert
+						 * An alert timed from the last activity looks first at the last submission, then at the case's history
 						 */
-						StringBuilder sqlMatch = new StringBuilder("select prikey, instanceid, _thread from "); 
-						sqlMatch.append(table); 
-						sqlMatch.append(" where not _bad and (")
+						StringBuilder sqlMatch = new StringBuilder("select t.prikey, t.instanceid, t._thread, t._upload_time, now() - ?::interval as cutoff, ")
+							.append("(select cat.alert_sent from case_alert_triggered cat where cat.table_name = ? and cat.a_id = ? and cat.thread = t._thread) as alert_sent ")
+							.append("from ").append(table).append(" t");
+						sqlMatch.append(" where not t._bad and (")
 							.append(settings.statusQuestion)
 							.append(" is null or ")
-							.append("not (cast (").append(settings.statusQuestion).append(" as text)").append(" = any(?)) ) ")
-							.append("and  _thread not in (select thread from case_alert_triggered where table_name = ? and a_id = ?) ")
-							.append("and ").append(since).append(" < now() - ?::interval ");	
+							.append("not (cast (").append(settings.statusQuestion).append(" as text)").append(" = any(?)) ) ");
+						if(fromActivity) {
+							sqlMatch.append("and t._upload_time < now() - ?::interval ")
+								.append("and coalesce((select cat.alert_sent from case_alert_triggered cat where cat.table_name = ? and cat.a_id = ? and cat.thread = t._thread), '-infinity') < now() - ?::interval ");
+						} else {
+							sqlMatch.append("and t._thread not in (select thread from case_alert_triggered where table_name = ? and a_id = ?) ")
+								.append("and ").append(since).append(" < now() - ?::interval ");
+						}
+						if(unassignedOnly) {
+							if(GeneralUtilityMethods.hasColumn(cResults, table, "_assigned")) {
+								sqlMatch.append("and (t._assigned is null or t._assigned = '') ");
+							}
+						}
 						
 						/*
 						 * Add context filter
@@ -1508,10 +1610,20 @@ public class SubscriberBatch {
 						
 						pstmtMatches = cResults.prepareStatement(sqlMatch.toString());
 						int idx = 1;
-						pstmtMatches.setArray(idx++, cResults.createArrayOf("text", settings.getClosedStatuses().toArray()));
+						pstmtMatches.setString(idx++, period);
 						pstmtMatches.setString(idx++, table);
 						pstmtMatches.setInt(idx++, aId);
-						pstmtMatches.setString(idx++, period);						
+						pstmtMatches.setArray(idx++, cResults.createArrayOf("text", settings.getClosedStatuses().toArray()));
+						if(fromActivity) {
+							pstmtMatches.setString(idx++, period);
+							pstmtMatches.setString(idx++, table);
+							pstmtMatches.setInt(idx++, aId);
+							pstmtMatches.setString(idx++, period);
+						} else {
+							pstmtMatches.setString(idx++, table);
+							pstmtMatches.setInt(idx++, aId);
+							pstmtMatches.setString(idx++, period);
+						}
 						
 						if(filterFrag != null) {
 							idx = GeneralUtilityMethods.setFragParams(pstmtMatches, filterFrag, idx, tz);
@@ -1526,19 +1638,32 @@ public class SubscriberBatch {
 								throw e;
 							}
 							
+							ArrayList<AlertMatch> matches = new ArrayList<>();
 							while(mrs.next()) {
+								matches.add(new AlertMatch(mrs.getInt("prikey"), mrs.getString("instanceid"), mrs.getString("_thread"),
+										mrs.getTimestamp("_upload_time"), mrs.getTimestamp("cutoff"), mrs.getTimestamp("alert_sent")));
+							}
+							if(fromActivity) {
+								matches = quietCases(pstmtActivity, table, matches);
+							}
+
+							for(AlertMatch m : matches) {
 								
-								int prikey = mrs.getInt("prikey");						
-								String instanceid = mrs.getString("instanceid");
-								String thread = mrs.getString("_thread");
+								int prikey = m.prikey;						
+								String instanceid = m.instanceid;
+								String thread = m.thread;
 								
 								// Try to record the alert - ON CONFLICT ensures only one server processes it
-								pstmtTriggered.setInt(1, aId);
-								pstmtTriggered.setString(2, table);
-								pstmtTriggered.setString(3, thread);
-								pstmtTriggered.setString(4, String.join(",", settings.getClosedStatuses()));
+								PreparedStatement pstmtRecord = fromActivity ? pstmtRearm : pstmtTriggered;
+								pstmtRecord.setInt(1, aId);
+								pstmtRecord.setString(2, table);
+								pstmtRecord.setString(3, thread);
+								pstmtRecord.setString(4, String.join(",", settings.getClosedStatuses()));
+								if(fromActivity) {
+									pstmtRecord.setTimestamp(5, m.lastActivity);
+								}
 
-								int insertCount = pstmtTriggered.executeUpdate();
+								int insertCount = pstmtRecord.executeUpdate();
 								if (insertCount == 0) {
 									// Another server already processed this alert, skip
 									continue;
@@ -1671,6 +1796,8 @@ public class SubscriberBatch {
 
 			try {if (pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 			try {if (pstmtTriggered != null) {pstmtTriggered.close();}} catch (SQLException e) {}
+			try {if (pstmtRearm != null) {pstmtRearm.close();}} catch (SQLException e) {}
+			try {if (pstmtActivity != null) {pstmtActivity.close();}} catch (SQLException e) {}
 			try {if (pstmtSettings != null) {pstmtSettings.close();}} catch (SQLException e) {}
 			try {if (pstmtMatches != null) {pstmtMatches.close();}} catch (SQLException e) {}
 			try {if (pstmtNotifications != null) {pstmtNotifications.close();}} catch (SQLException e) {}
@@ -1678,6 +1805,67 @@ public class SubscriberBatch {
 		}
 	}
 	
+	/*
+	 * A case found by an alert's query
+	 */
+	private static class AlertMatch {
+		int prikey;
+		String instanceid;
+		String thread;
+		java.sql.Timestamp lastActivity;	// The last submission, then the later of that and the case's history
+		java.sql.Timestamp cutoff;			// Activity after this is too recent for the alert
+		java.sql.Timestamp alertSent;		// When the alert last fired on the case, null if never
+
+		AlertMatch(int prikey, String instanceid, String thread, java.sql.Timestamp uploaded,
+				java.sql.Timestamp cutoff, java.sql.Timestamp alertSent) {
+			this.prikey = prikey;
+			this.instanceid = instanceid;
+			this.thread = thread;
+			this.lastActivity = uploaded;
+			this.cutoff = cutoff;
+			this.alertSent = alertSent;
+		}
+	}
+
+	/*
+	 * The cases with no activity since the cutoff, that the alert has not already fired on since their last activity
+	 */
+	private ArrayList<AlertMatch> quietCases(PreparedStatement pstmtActivity, String table,
+			ArrayList<AlertMatch> matches) throws SQLException {
+		ArrayList<AlertMatch> quiet = new ArrayList<>();
+		if(matches.isEmpty()) {
+			return quiet;
+		}
+		HashMap<String, AlertMatch> byThread = new HashMap<>();
+		for(AlertMatch m : matches) {
+			if(m.thread != null) {
+				byThread.put(m.thread, m);
+			}
+		}
+		pstmtActivity.setString(1, table);
+		pstmtActivity.setArray(2, pstmtActivity.getConnection().createArrayOf("text", byThread.keySet().toArray()));
+		pstmtActivity.setArray(3, pstmtActivity.getConnection().createArrayOf("text", RecordEventManager.ACTIVITY_EVENTS));
+		try (ResultSet rs = pstmtActivity.executeQuery()) {
+			while(rs.next()) {
+				AlertMatch m = byThread.get(rs.getString(1));
+				java.sql.Timestamp t = rs.getTimestamp(2);
+				if(m != null && t != null && (m.lastActivity == null || t.after(m.lastActivity))) {
+					m.lastActivity = t;
+				}
+			}
+		}
+		for(AlertMatch m : byThread.values()) {
+			if(m.lastActivity == null || m.cutoff == null || !m.lastActivity.before(m.cutoff)) {
+				continue;		// Active within the period
+			}
+			if(m.alertSent != null && !m.alertSent.before(m.lastActivity)) {
+				continue;		// Already fired for this quiet spell
+			}
+			quiet.add(m);
+		}
+		return quiet;
+	}
+
 	/*
 	 * Apply notifications resulting from a server calculate change
 	 */

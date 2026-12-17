@@ -24,14 +24,6 @@ cd surveyKPI && mvn clean install && cd ..
 cd subscribers && mvn clean package && cd ..
 ```
 
-### Installing JavaRosa Dependency
-```bash
-# Required for sdDAL - run from repository root
-mvn org.apache.maven.plugins:maven-install-plugin:2.5.2:install-file \
-  -Dfile=./surveyKPI/src/main/webapp/WEB-INF/lib/javarosa-3.1.4.jar \
-  -DgroupId=smapserver -DartifactId=javarosa -Dversion=3.1.4 -Dpackaging=jar
-```
-
 ## Architecture Overview
 
 ### Module Structure

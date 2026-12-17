@@ -558,6 +558,70 @@ public class ActionManager {
 	}
 	
 	/*
+	 * A console edit refused because somebody else changed the same answer after the record was opened
+	 */
+	public static class EditConflictException extends Exception {
+		private static final long serialVersionUID = 1L;
+		public EditConflictException(String msg) {
+			super(msg);
+		}
+	}
+
+	/*
+	 * A console edit is made from the version of the record the person opened.  If that version has since been
+	 * replaced, by another console edit or a submission, each answer being changed is compared in the version
+	 * opened and the latest version.  Where somebody else has changed it the edit is refused, rather than one
+	 * change silently replacing the other.  Answers only one person changed are kept, as the new version is
+	 * made from the latest.
+	 */
+	private void checkEditConflict(Connection cResults, ResourceBundle localisation, String table, String openedId,
+			ArrayList<Update> updates, ArrayList<TableColumn> columnList) throws SQLException, EditConflictException {
+
+		String latestId = GeneralUtilityMethods.getLatestInstanceId(cResults, table, openedId);
+		if(latestId == null || latestId.equals(openedId) || updates == null) {
+			return;
+		}
+		StringBuilder clashes = new StringBuilder();
+		for(Update u : updates) {
+			if(u.name == null) {
+				continue;
+			}
+			TableColumn tc = null;
+			for(TableColumn c : columnList) {
+				if(c.column_name.equals(u.name.trim())) {
+					tc = c;
+					break;
+				}
+			}
+			if(tc == null || tc.readonly || tc.column_name == null) {
+				continue;		// Refused later as not updateable
+			}
+			String col = tc.column_name;		// From the survey definition, not the request
+			String sql = "select o." + col + "::text, l." + col + "::text from " + table + " o, " + table + " l "
+					+ "where o.instanceid = ? and l.instanceid = ?";
+			try (PreparedStatement pstmt = cResults.prepareStatement(sql)) {
+				pstmt.setString(1, openedId);
+				pstmt.setString(2, latestId);
+				ResultSet rs = pstmt.executeQuery();
+				if(rs.next()) {
+					String opened = rs.getString(1) == null ? "" : rs.getString(1).trim();
+					String now = rs.getString(2) == null ? "" : rs.getString(2).trim();
+					if(!opened.equals(now)) {
+						if(clashes.length() > 0) {
+							clashes.append("; ");
+						}
+						String label = tc.displayName != null && tc.displayName.length() > 0 ? tc.displayName : col;
+						clashes.append(label).append(": \"").append(now.length() > 200 ? now.substring(0, 200) + "..." : now).append("\"");
+					}
+				}
+			}
+		}
+		if(clashes.length() > 0) {
+			throw new EditConflictException(localisation.getString("mf_conflict").replace("%s1", clashes.toString()));
+		}
+	}
+
+	/*
 	 * Process an update request that came from the console The update is for a
 	 * Group Survey
 	 */
@@ -692,6 +756,9 @@ public class ActionManager {
 					lockedBundle = groupSurveyId;
 				}
 				RecordVersionManager.lock(sd, lockedBundle);
+				if(!isSubForm) {
+					checkEditConflict(cResults, localisation, topLevelForm.tableName, accessInstanceId, updates, columnList);
+				}
 				RecordVersionManager rvm = new RecordVersionManager(localisation);
 				instanceId = rvm.newVersion(sd, cResults, groupSurveyId, groupSurveyIdent, topLevelForm.id, 
 						topLevelForm.tableName, accessInstanceId, userIdent, tz);
@@ -952,6 +1019,13 @@ public class ActionManager {
 			}
 			response = Response.ok(gson.toJson(result)).build();
 
+		} catch (EditConflictException e) {
+			try {
+				cResults.rollback();
+			} catch (Exception ex) {
+			}
+			response = Response.status(Response.Status.CONFLICT).entity(e.getMessage()).build();
+			log.info("Console edit refused, record changed since it was opened: " + instanceId);
 		} catch (Exception e) {
 			try {
 				cResults.rollback();

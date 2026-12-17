@@ -53,6 +53,7 @@ public class Authorise {
 	public static String CONSOLE_ADMIN = "console admin";
 	public static String MCP_ACCESS = "mcp access";
 	public static String DPO = "dpo";		// Data protection officer
+	public static String TEMPLATE_SUBMIT = "template data submit";	// Submit data in report templates (Ingest module)
 	
 	public static int ADMIN_ID = 1;
 	public static int ANALYST_ID = 2;
@@ -69,6 +70,7 @@ public class Authorise {
 	public static final int CONSOLE_ADMIN_ID = 14;
 	public static final int MCP_ACCESS_ID = 15;
 	public static final int DPO_ID = 16;
+	public static final int TEMPLATE_SUBMIT_ID = 17;
 	
 	/*
 	 * The name and the id of every group are both declared above, but nothing tied the two
@@ -89,6 +91,7 @@ public class Authorise {
 		if(CONSOLE_ADMIN.equals(group)) return CONSOLE_ADMIN_ID;
 		if(MCP_ACCESS.equals(group)) return MCP_ACCESS_ID;
 		if(DPO.equals(group)) return DPO_ID;
+		if(TEMPLATE_SUBMIT.equals(group)) return TEMPLATE_SUBMIT_ID;
 		return -1;		// No such group, so nobody is in it
 	}
 
@@ -119,6 +122,27 @@ public class Authorise {
 		authoriseUser(sd, request, user, true);
 
 		return true;
+	}
+
+	/*
+	 * Can the user erase a survey or delete its results.  A security manager can, and an administrator
+	 * can unless the server requires the security manager privilege to delete data.  Whether erasing is
+	 * allowed at all is a server setting, checked separately.
+	 * Returns null if allowed, otherwise the key of the message to show.  The connection is left open.
+	 */
+	public static String erasePrivilegeError(Connection sd, HttpServletRequest request, String user) throws java.sql.SQLException {
+		ArrayList<String> groups = new ArrayList<>();
+		groups.add(SECURITY);
+		boolean restricted = GeneralUtilityMethods.isRestrictedDelete(sd);
+		if(!restricted) {
+			groups.add(ADMIN);
+		}
+		try {
+			new Authorise(groups, null).isAuthorisedNoClose(sd, request, user);
+			return null;
+		} catch (AuthorisationException e) {
+			return restricted ? "aedd" : "erase_admin";
+		}
 	}
 
 	/*

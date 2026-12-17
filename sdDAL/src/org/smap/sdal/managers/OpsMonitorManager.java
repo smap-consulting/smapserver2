@@ -951,7 +951,7 @@ public class OpsMonitorManager {
 	// ---------------------------------------------------------------------------
 
 	/*
-	 * Write the org Operations Summary as an XLSX workbook (Summary, Units, At-risk, Alerts).
+	 * Write the org Operations Summary as an XLSX workbook (Summary, Units, People, At-risk, Alerts).
 	 * Reuses getOverview + getItems. Used by the periodic notification digest.
 	 */
 	public void writeSummaryXlsx(Connection sd, Connection cResults, int oId, OutputStream out) throws Exception {
@@ -999,6 +999,32 @@ public class OpsMonitorManager {
 				setCell(row, 3, u.overdue);
 				setCell(row, 4, Math.round(u.overduePct));
 				setCell(row, 5, u.rag);
+			}
+
+			// People: each person's open work, for a weekly review by prosecutor or officer
+			Sheet people = wb.createSheet(localise("ops_people", "People"));
+			r = 0;
+			Row ph = people.createRow(r++);
+			setCell(ph, 0, localise("ops_person", "Person"));
+			setCell(ph, 1, localise("c_name", "Name"));
+			setCell(ph, 2, localise("ops_open_cases", "Open cases"));
+			setCell(ph, 3, localise("ops_open_tasks", "Open tasks"));
+			setCell(ph, 4, localise("ops_tasks_overdue", "Overdue"));
+			setCell(ph, 5, localise("ops_overdue_pct", "Overdue %"));
+			setCell(ph, 6, localise("ops_oldest_days", "Oldest (days)"));
+			setCell(ph, 7, localise("ops_xls_status", "Status"));
+			if(ov.people != null) {
+				for(OpsWorkload w : ov.people) {
+					Row row = people.createRow(r++);
+					setCell(row, 0, w.ident);
+					setCell(row, 1, w.name);
+					setCell(row, 2, w.openCases);
+					setCell(row, 3, w.openTasks);
+					setCell(row, 4, w.overdue);
+					setCell(row, 5, Math.round(w.overduePct));
+					setCell(row, 6, w.oldestDays);
+					setCell(row, 7, w.rag);
+				}
 			}
 
 			// At-risk
@@ -1809,7 +1835,7 @@ public class OpsMonitorManager {
 			return;
 		}
 		try (PreparedStatement pstmt = sd.prepareStatement("select key, count(*) from record_event "
-				+ "where event = ? and key = any(?) group by key")) {
+				+ "where event = ? and key = any(?) and erased_at is null group by key")) {
 			pstmt.setString(1, RecordEventManager.CASE_REOPENED);
 			pstmt.setArray(2, sd.createArrayOf("text", threads.toArray()));
 			ResultSet rs = pstmt.executeQuery();
@@ -1916,7 +1942,8 @@ public class OpsMonitorManager {
 		if(c.thread != null) {
 			String tz = GeneralUtilityMethods.getOrganisationTZ(sd, oId);
 			try (PreparedStatement p = sd.prepareStatement("select ru.assignee_ident, u.name, ru.access, ru.source, ru.via_role, "
-					+ "ru.created_by, to_char(timezone(?, ru.created_at), 'YYYY-MM-DD HH24:MI') as added "
+					+ "ru.created_by, to_char(timezone(?, ru.created_at), 'YYYY-MM-DD HH24:MI') as added, "
+					+ "(select s.display_name from survey s where s.ident = ru.via_link) as via_link "
 					+ "from record_user ru left join users u on u.ident = ru.assignee_ident "
 					+ "where ru.group_survey_ident = ? and ru.thread = ? "
 					+ "order by case when ru.access = 'owner' then 0 else 1 end, ru.assignee_ident")) {
@@ -1933,6 +1960,7 @@ public class OpsMonitorManager {
 					person.viaRole = rs.getString(5);
 					person.addedBy = rs.getString(6);
 					person.added = rs.getString(7);
+					person.viaLink = rs.getString(8);
 					c.people.add(person);
 				}
 			}

@@ -33,12 +33,11 @@ import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.Font;
 import com.itextpdf.text.Font.FontFamily;
-import com.itextpdf.text.FontFactory;
+import org.smap.sdal.Utilities.PdfFonts;
 import com.itextpdf.text.Image;
 import com.itextpdf.text.PageSize;
 import com.itextpdf.text.Paragraph;
 import com.itextpdf.text.pdf.BarcodeQRCode;
-import com.itextpdf.text.pdf.BaseFont;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
@@ -127,26 +126,8 @@ public class PDFTableManager {
 			user = um.getByIdent(sd, remoteUser);
 			
 			// Get fonts and embed them
-			String os = System.getProperty("os.name");
-			log.fine("Operating System:" + os);
-			
-			if(os.startsWith("Mac")) {
-				FontFactory.register("/Library/Fonts/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/Library/Fonts/Arial Unicode.ttf", "default");
-				FontFactory.register("/Library/Fonts/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/Library/Fonts/NotoSans-Regular.ttf", "notosans");
-			} else if(os.indexOf("nix") >= 0 || os.indexOf("nux") >= 0 || os.indexOf("aix") > 0) {
-				// Linux / Unix
-				FontFactory.register("/usr/share/fonts/truetype/fontawesome-webfont.ttf", "Symbols");
-				FontFactory.register("/usr/share/fonts/truetype/ttf-dejavu/DejaVuSans.ttf", "default");
-				FontFactory.register("/usr/share/fonts/truetype/NotoNaskhArabic-Regular.ttf", "arabic");
-				FontFactory.register("/usr/share/fonts/truetype/NotoSans-Regular.ttf", "notosans");
-			}
-			
-			Symbols = FontFactory.getFont("Symbols", BaseFont.IDENTITY_H, 
-				    BaseFont.EMBEDDED, 12); 
-			defaultFont = FontFactory.getFont("default", BaseFont.IDENTITY_H, 
-				    BaseFont.EMBEDDED, 10); 
+			Symbols = PdfFonts.getFont(PdfFonts.SYMBOLS, 12);
+			defaultFont = PdfFonts.getFont(PdfFonts.DEFAULT, 10);
 
 			
 			ArrayList<TableReportsColumn> cols = TableReportUtilities.getTableReportColumnList(mfc, dArray, localisation);

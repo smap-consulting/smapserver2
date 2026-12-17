@@ -327,7 +327,7 @@ public class Items extends Application {
 						}
 					
 					} else if(GeneralUtilityMethods.isAttachmentType(c.type)) {
-							cols.append("'" + attachmentPrefix + "' || " + tName + "." + c.column_name + " as " + c.column_name);
+							cols.append(GeneralUtilityMethods.attachmentSelect(attachmentPrefix, tName + "." + c.column_name) + " as " + c.column_name);
 				
 					} else if(c.column_name.equals("prikey") || c.column_name.equals("parkey") 
 							|| c.column_name.equals("_bad") || c.column_name.equals("_bad_reason")) {

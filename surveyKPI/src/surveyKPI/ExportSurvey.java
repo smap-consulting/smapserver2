@@ -499,7 +499,7 @@ public class ExportSurvey extends Application {
 								} else {
 
 									if(isAttachment) {
-										selName = "'" + urlprefix + "' || " + name + " as " + name;
+										selName = GeneralUtilityMethods.attachmentSelect(urlprefix, name) + " as " + name;
 									} else {
 										selName = name;
 									}

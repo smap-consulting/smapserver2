@@ -8,6 +8,7 @@ import java.util.Map;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.managers.CaseManager;
+import org.smap.sdal.managers.LinkReferenceManager;
 import org.smap.sdal.mcp.AbstractMcpTool;
 import org.smap.sdal.mcp.MCPScope;
 import org.smap.sdal.mcp.McpData;
@@ -90,7 +91,12 @@ public class CaseSettingsSetTool extends AbstractMcpTool {
 						"Optional. The question holding how urgent a case is."),
 				"multiple_assignees", property("boolean",
 						"Optional. Whether a case can be assigned to more than one person, or to everyone in a "
-						+ "role. Escalations then add people rather than replacing them. Left as it is if not given."));
+						+ "role. Escalations then add people rather than replacing them. Left as it is if not given."),
+				"linked_references", property("boolean",
+						"Optional. Whether the people a case is assigned to get read only access to the cases it is "
+						+ "linked to as related, parent or child. Only people who may already open a linked case get "
+						+ "it, and it is taken back when the case is reassigned or closed or the link removed. Left as "
+						+ "it is if not given."));
 		schema.put("required", new String[] { "survey_id" });
 		return schema;
 	}
@@ -118,6 +124,7 @@ public class CaseSettingsSetTool extends AbstractMcpTool {
 		previous.put("finalStatus", String.join(", ", previousSettings.getClosedStatuses()));
 		previous.put("criticalityQuestion", previousSettings.criticalityQuestion);
 		previous.put("multipleAssignees", previousSettings.allowsMultipleAssignees());
+		previous.put("linkedReferences", previousSettings.allowsLinkedReferences());
 
 		CaseManagementSettings settings = new CaseManagementSettings();
 		settings.name = previousSettings.name;
@@ -125,6 +132,9 @@ public class CaseSettingsSetTool extends AbstractMcpTool {
 		if(arguments.containsKey("multiple_assignees") && arguments.get("multiple_assignees") != null) {
 			settings.multipleAssignees = boolArg(arguments, "multiple_assignees", false);
 		}		// Otherwise null, which keeps what the bundle has
+		if(arguments.containsKey("linked_references") && arguments.get("linked_references") != null) {
+			settings.linkedReferences = boolArg(arguments, "linked_references", false);
+		}
 
 		String statusWanted = stringArg(arguments, "status_question");
 		String finalStatus = stringArg(arguments, "final_status");
@@ -217,7 +227,9 @@ public class CaseSettingsSetTool extends AbstractMcpTool {
 			settings.closedStatuses = new ArrayList<>();
 		}
 
-		cm.updateSettings(ctx.sd, ctx.user, groupIdent, settings);
+		if(cm.updateSettings(ctx.sd, ctx.user, groupIdent, settings)) {
+			new LinkReferenceManager(ctx.localisation).syncBundle(ctx.sd, ctx.cResults, groupIdent, ctx.user);
+		}
 
 		Map<String, Object> data = new LinkedHashMap<>();
 		data.put("updated", Boolean.TRUE);
@@ -229,6 +241,7 @@ public class CaseSettingsSetTool extends AbstractMcpTool {
 		data.put("criticalityQuestion", settings.criticalityQuestion);
 		data.put("multipleAssignees", settings.multipleAssignees != null ? settings.multipleAssignees
 				: previousSettings.allowsMultipleAssignees());
+		data.put("linkedReferences", settings.allowsLinkedReferences());
 		data.put("previous", previous);
 
 		StringBuilder text = new StringBuilder();

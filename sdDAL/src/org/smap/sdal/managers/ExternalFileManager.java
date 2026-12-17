@@ -111,11 +111,16 @@ public class ExternalFileManager {
 
 		} catch (ApplicationException e) {
 			// A problem in the form design, e.g. a chart key that is not a column; no stack trace needed
-			log.warning("Creating CSV file " + filename + " for survey " + sId + ": " + e.getMessage());
-			lm.writeLog(sd, sId, userName, LogManager.ERROR, "Creating CSV file: " + e.getMessage(), 0, null);
+			// It repeats on every download of the survey so it is recorded at most hourly
+			if(lm.writeLogRefHourly(sd, sId, userName, LogManager.ERROR, "Creating CSV file: " + e.getMessage(),
+					LogManager.REF_LINKED + filename)) {
+				log.warning("Creating CSV file " + filename + " for survey " + sId + ": " + e.getMessage());
+			}
 		} catch (Exception e) {
-			log.log(Level.SEVERE, "Exception", e);
-			lm.writeLog(sd, sId, userName, LogManager.ERROR, "Creating CSV file: " + e.getMessage(), 0, null);
+			if(lm.writeLogRefHourly(sd, sId, userName, LogManager.ERROR, "Creating CSV file: " + e.getMessage(),
+					LogManager.REF_LINKED + filename)) {
+				log.log(Level.SEVERE, "Exception", e);
+			}
 		} 
 
 		return regenerate;

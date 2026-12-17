@@ -321,6 +321,7 @@ if [ "$DBHOST" = "127.0.0.1" ]; then
         sudo -i -u postgres createdb -E UTF8 -O ws $sd
         echo "CREATE EXTENSION postgis;" | sudo -i -u postgres psql -d $sd
         echo "CREATE EXTENSION pgcrypto;" | sudo -i -u postgres psql -d $sd
+        echo "CREATE EXTENSION IF NOT EXISTS pg_trgm;" | sudo -i -u postgres psql -d $sd
         echo "ALTER TABLE geometry_columns OWNER TO ws; ALTER TABLE spatial_ref_sys OWNER TO ws; ALTER TABLE geography_columns OWNER TO ws;" | sudo -i -u postgres psql -d $sd
         cat setupDb.sql | sudo -i -u postgres psql -d $sd | grep -v "skipping"
     else

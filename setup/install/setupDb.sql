@@ -127,6 +127,16 @@ create TABLE server (
 	doc_server_user text,
 	doc_server_password text,
 	keep_erased_days integer default 0,
+	keep_audit_years integer default 7,			-- Years the audit of erased data is kept
+	keep_log_days integer default 365,			-- Days log entries stay in the log before they are archived
+	keep_view_log_days integer default 100,		-- Days views and other routine entries stay before they are archived
+	keep_log_archive_years integer default 7,	-- Years archived log entries are kept, 0 for ever
+	keep_trail_days integer default 100,		-- Days user trail points are kept
+	allow_erase boolean default true,			-- Surveys and their results can be erased
+	keep_purge_days integer default 100,		-- Days files of erased surveys stay in S3, 0 for ever
+	storage_sweep_time timestamp with time zone,	-- Last check of S3 for files of no survey
+	storage_sweep_start timestamp with time zone default now(),	-- The check starts keep_purge_days after this
+	keep_report_days integer default 365,		-- Days report files sent to the Ingest module are kept, 0 for ever
 	billing_enabled boolean default false,
 	css text,
 	password_strength decimal default 25.0,			-- Minimum entropy in bits, rejects admin / admin
@@ -303,9 +313,10 @@ create TABLE log_archive (
 	note text,
 	measure int default 0,		-- In the case of translate this would be the number of characters
 	server text,
-	agent text,					-- Must match log: archive.sql moves rows with select *, positionally
+	agent text,					-- Must match log: LogRetentionManager moves rows with select *, positionally
 	ref text
 	);
+CREATE INDEX log_archive_time_key ON log_archive(log_time);
 ALTER TABLE log_archive OWNER TO ws;
 
 DROP TABLE IF EXISTS project CASCADE;
@@ -751,6 +762,7 @@ insert into groups(id,name) values(11,'manage tasks');
 insert into groups(id,name) values(14,'console admin');
 insert into groups(id,name) values(15,'mcp access');
 insert into groups(id,name) values(16,'dpo');
+insert into groups(id,name) values(17,'template data submit');
 
 insert into user_group (u_id, g_id) values (1, 1);
 insert into user_group (u_id, g_id) values (1, 2);
@@ -812,7 +824,8 @@ CREATE TABLE upload_event (
 	restore boolean default false,
 	submission_type text,	-- SMS or Form (default)
 	payload text,			-- SMS details, in future XML submission details
-	worker_host text		-- Hostname of the server that processed this submission
+	worker_host text,		-- Hostname of the server that processed this submission
+	report_upload_id integer	-- Report file this record came from (Ingest module)
 	);
 create index idx_ue_ident on upload_event(user_name);
 create index idx_ue_upload_time on upload_event (upload_time);
@@ -964,12 +977,16 @@ CREATE TABLE record_event (
 	assignment_id integer,						-- Record if this is an task event	
 	task_id integer,							-- Record if this is an task event	
 	ses_message_id text,						-- Message ID from AWS SES response
+	redacted_at TIMESTAMP WITH TIME ZONE,		-- Set when the content of the event was removed
+	erased_at TIMESTAMP WITH TIME ZONE,			-- Set when the record's data was erased, the event is then kept without its content
+	erasure_id integer,							-- The audit_erasure that erased it
 	event_time TIMESTAMP WITH TIME ZONE			-- Time and date of event
 	);
 CREATE INDEX record_event_key ON record_event(key);
 create index idx_record_event_table_name on record_event (table_name);
 create unique index if not exists record_event_ses_message_id_idx on record_event(ses_message_id) where ses_message_id is not null;
 create index idx_record_event_conflict on record_event (table_name) where event = 'conflict' and status = 'unresolved';
+create index if not exists idx_record_event_erasure on record_event(erasure_id) where erasure_id is not null;
 ALTER TABLE record_event OWNER TO ws;
 
 
@@ -1414,7 +1431,8 @@ CREATE TABLE public.record_user (
 	created_by text,
 	created_at timestamp with time zone DEFAULT now(),
 	source text,							-- What made an owner an owner: console, escalation, device, ops, mcp, backfill
-	via_role text							-- The role, by name, an owner was assigned through, null if assigned by name
+	via_role text,							-- The role, by name, an owner was assigned through, null if assigned by name
+	via_link text							-- For a reference from a case link (source link), the survey of the linked case
 );
 CREATE UNIQUE INDEX record_user_unique ON record_user(assignee_ident, group_survey_ident, thread);
 CREATE INDEX record_user_assignee ON record_user(assignee_ident);
@@ -1490,6 +1508,7 @@ CREATE TABLE public.user_trail (
 );
 SELECT AddGeometryColumn('user_trail', 'the_geom', 4326, 'POINT', 2);
 create index idx_user_trail_u_id on user_trail(u_id);
+create index idx_user_trail_time on user_trail(event_time);
 ALTER TABLE public.user_trail OWNER TO ws;
 
 DROP SEQUENCE IF EXISTS log_report_seq CASCADE;
@@ -2267,6 +2286,8 @@ CREATE TABLE cms_alert (
 	name text,
 	period text,
 	filter text,
+	since text default 'start',				-- start: timed from case creation or reopen, activity: from the last activity
+	unassigned boolean default false,		-- Only cases that nobody is assigned to
 	changed_by text,
 	changed_ts TIMESTAMP WITH TIME ZONE	
 	);
@@ -2444,3 +2465,326 @@ CREATE TABLE mcp_pending_action (
 	);
 CREATE INDEX idx_mcp_pending_expires ON mcp_pending_action(expires);
 ALTER TABLE mcp_pending_action OWNER TO ws;
+
+-- Audit kept after a survey's data is erased, see sd.sql
+create sequence if not exists audit_erasure_seq start 1;
+alter sequence audit_erasure_seq owner to ws;
+create table if not exists audit_erasure (
+	id integer default nextval('audit_erasure_seq') constraint pk_audit_erasure primary key,
+	o_id integer,
+	p_id integer,
+	s_id integer,
+	survey_ident text,
+	survey_name text,
+	group_survey_ident text,
+	how text,							-- erase, auto_erase, delete_results, rtbf, disposal
+	reason text,
+	erased_by text,
+	erased_at timestamp with time zone default now(),
+	tables text,						-- json array of the tables erased
+	records integer default 0,
+	cases integer default 0,
+	events integer default 0,
+	completed_at timestamp with time zone	-- the erasure record cannot be changed once complete
+	);
+alter table audit_erasure owner to ws;
+create index if not exists idx_audit_erasure_org on audit_erasure(o_id, erased_at);
+
+create sequence if not exists audit_case_summary_seq start 1;
+alter sequence audit_case_summary_seq owner to ws;
+create table if not exists audit_case_summary (
+	id integer default nextval('audit_case_summary_seq') constraint pk_audit_case_summary primary key,
+	erasure_id integer references audit_erasure(id) on delete cascade,
+	table_name text,
+	thread text,
+	created timestamp with time zone,
+	closed timestamp with time zone,
+	closing_status text,
+	owners text,						-- json array of user ids
+	event_counts text					-- json object, event type to count
+	);
+alter table audit_case_summary owner to ws;
+create index if not exists idx_audit_case_summary_erasure on audit_case_summary(erasure_id);
+
+-- The audit can only be removed by the purge, which sets smap.audit_purge for its transaction.
+-- Changes to erased history are ignored.
+-- Legal hold on a bundle, or on one case of it.  While held its data is not erased, deleted or redacted.
+-- A hold is released, not deleted, so the record of it stays.
+create sequence if not exists storage_purge_seq start 1;
+alter sequence storage_purge_seq owner to ws;
+create table if not exists storage_purge (
+	id integer default nextval('storage_purge_seq') constraint pk_storage_purge primary key,
+	o_id integer,
+	survey_ident text,					-- null for the files of an organisation
+	prefix text,						-- the S3 folder removed, such as attachments/s1_23/
+	erased_at timestamp with time zone default now(),
+	status text default 'pending',		-- pending, purged, or kept as the survey is back
+	purged_at timestamp with time zone,
+	objects integer default 0
+	);
+alter table storage_purge owner to ws;
+create index if not exists idx_storage_purge_pending on storage_purge(erased_at) where status = 'pending';
+
+create sequence if not exists retention_disposed_seq start 1;
+alter sequence retention_disposed_seq owner to ws;
+create table if not exists retention_disposed (
+	id integer default nextval('retention_disposed_seq') constraint pk_retention_disposed primary key,
+	o_id integer,
+	group_survey_ident text,
+	thread text,
+	action text,				-- delete || anonymise
+	erasure_id integer,
+	disposed_at timestamp with time zone default now()
+	);
+alter table retention_disposed owner to ws;
+create index if not exists retention_disposed_bundle on retention_disposed(group_survey_ident, thread);
+
+create sequence if not exists legal_hold_seq start 1;
+alter sequence legal_hold_seq owner to ws;
+create table if not exists legal_hold (
+	id integer default nextval('legal_hold_seq') constraint pk_legal_hold primary key,
+	o_id integer,
+	group_survey_ident text,			-- the bundle
+	table_name text,					-- a case: the main table and its thread, null for the whole bundle
+	thread text,
+	reason text,
+	placed_by text,
+	placed_at timestamp with time zone default now(),
+	released_by text,
+	released_at timestamp with time zone,
+	release_reason text
+	);
+alter table legal_hold owner to ws;
+create index if not exists idx_legal_hold_bundle on legal_hold(group_survey_ident) where released_at is null;
+create index if not exists idx_legal_hold_thread on legal_hold(thread) where released_at is null;
+
+create or replace function audit_protect() returns trigger language plpgsql as $$
+begin
+	if coalesce(current_setting('smap.audit_purge', true), '') = 'on' then
+		if TG_OP = 'DELETE' then return old; end if;
+		return new;
+	end if;
+	if TG_TABLE_NAME = 'record_event' then
+		if TG_OP = 'DELETE' then
+			raise exception 'Record history is kept and cannot be deleted';
+		end if;
+		if old.erased_at is not null then
+			return null;
+		end if;
+		return new;
+	end if;
+	if TG_TABLE_NAME = 'audit_erasure' then
+		if old.completed_at is null then
+			if TG_OP = 'DELETE' then return old; end if;
+			return new;
+		end if;
+	end if;
+	-- A hold can only be released, once
+	if TG_TABLE_NAME = 'legal_hold' and TG_OP = 'UPDATE' then
+		if old.released_at is null
+				and new.id = old.id and new.o_id is not distinct from old.o_id
+				and new.group_survey_ident is not distinct from old.group_survey_ident
+				and new.table_name is not distinct from old.table_name
+				and new.thread is not distinct from old.thread
+				and new.reason is not distinct from old.reason
+				and new.placed_by is not distinct from old.placed_by
+				and new.placed_at is not distinct from old.placed_at then
+			return new;
+		end if;
+	end if;
+	raise exception '% cannot be changed', TG_TABLE_NAME;
+end;
+$$;
+alter function audit_protect() owner to ws;
+drop trigger if exists record_event_protect on record_event;
+create trigger record_event_protect before update or delete on record_event for each row execute procedure audit_protect();
+drop trigger if exists audit_erasure_protect on audit_erasure;
+create trigger audit_erasure_protect before update or delete on audit_erasure for each row execute procedure audit_protect();
+drop trigger if exists audit_case_summary_protect on audit_case_summary;
+create trigger audit_case_summary_protect before update or delete on audit_case_summary for each row execute procedure audit_protect();
+drop trigger if exists legal_hold_protect on legal_hold;
+create trigger legal_hold_protect before update or delete on legal_hold for each row execute procedure audit_protect();
+
+-- Links between cases, removed rather than deleted so the history stays
+CREATE SEQUENCE IF NOT EXISTS case_link_seq START 1;
+ALTER SEQUENCE case_link_seq OWNER TO ws;
+
+CREATE TABLE IF NOT EXISTS case_link (
+	id integer DEFAULT NEXTVAL('case_link_seq') CONSTRAINT pk_case_link PRIMARY KEY,
+	o_id integer,
+	link_type text,				-- related || duplicate (a is a duplicate of b) || parent (a is the parent of b)
+	a_survey text,				-- The survey the record was linked from
+	a_group text,
+	a_table text,
+	a_thread text,
+	b_survey text,
+	b_group text,
+	b_table text,
+	b_thread text,
+	note text,
+	created_by text,
+	created_at TIMESTAMP WITH TIME ZONE,
+	removed_by text,
+	removed_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE case_link OWNER TO ws;
+CREATE INDEX IF NOT EXISTS case_link_a ON case_link(a_thread);
+CREATE INDEX IF NOT EXISTS case_link_b ON case_link(b_thread);
+
+-- People mentioned in cases, read from the questions a bundle's person roles name.  A copy of personal data that
+-- can always be rebuilt from the records, deleted with them.  Mentions with the same person_id are one person.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE SEQUENCE IF NOT EXISTS person_mention_seq START 1;
+ALTER SEQUENCE person_mention_seq OWNER TO ws;
+CREATE SEQUENCE IF NOT EXISTS person_seq START 1;
+ALTER SEQUENCE person_seq OWNER TO ws;
+
+CREATE TABLE IF NOT EXISTS person_mention (
+	id integer DEFAULT NEXTVAL('person_mention_seq') CONSTRAINT pk_person_mention PRIMARY KEY,
+	o_id integer,
+	person_id integer,
+	group_survey_ident text,	-- The bundle
+	s_ident text,				-- A survey of the bundle, for access checks
+	main_table text,			-- The bundle's main table, which the case is in
+	table_name text,			-- The form the person is in
+	thread text,				-- The case
+	role_key text,				-- The role definition that found it
+	row_key text,				-- The repeat row, main for the main form
+	role text,					-- The role, its name or the answer naming it
+	name text,					-- As entered
+	name_norm text,
+	dob text,					-- yyyy-mm-dd
+	phone_norm text,
+	id_norm text,
+	email_norm text,
+	updated_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE person_mention OWNER TO ws;
+CREATE UNIQUE INDEX IF NOT EXISTS person_mention_key ON person_mention(table_name, thread, role_key, row_key);
+CREATE INDEX IF NOT EXISTS person_mention_person ON person_mention(person_id);
+CREATE INDEX IF NOT EXISTS person_mention_group ON person_mention(group_survey_ident, thread);
+CREATE INDEX IF NOT EXISTS person_mention_main ON person_mention(main_table, thread);
+CREATE INDEX IF NOT EXISTS person_mention_phone ON person_mention(o_id, phone_norm) where phone_norm is not null;
+CREATE INDEX IF NOT EXISTS person_mention_idn ON person_mention(o_id, id_norm) where id_norm is not null;
+CREATE INDEX IF NOT EXISTS person_mention_email ON person_mention(o_id, email_norm) where email_norm is not null;
+CREATE INDEX IF NOT EXISTS person_mention_name ON person_mention USING gin (name_norm gin_trgm_ops);
+
+-- Pairs of mentions that may be the same person: suggested, then confirmed or rejected.  A rejected pair stops
+-- the two people being suggested or joined again
+CREATE SEQUENCE IF NOT EXISTS person_match_seq START 1;
+ALTER SEQUENCE person_match_seq OWNER TO ws;
+CREATE TABLE IF NOT EXISTS person_match (
+	id integer DEFAULT NEXTVAL('person_match_seq') CONSTRAINT pk_person_match PRIMARY KEY,
+	o_id integer,
+	mention_a integer REFERENCES person_mention(id) ON DELETE CASCADE,
+	mention_b integer REFERENCES person_mention(id) ON DELETE CASCADE,
+	score real,
+	status text,				-- suggested || confirmed || rejected
+	created_at TIMESTAMP WITH TIME ZONE,
+	decided_by text,
+	decided_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE person_match OWNER TO ws;
+CREATE INDEX IF NOT EXISTS person_match_a ON person_match(mention_a);
+CREATE INDEX IF NOT EXISTS person_match_b ON person_match(mention_b);
+CREATE INDEX IF NOT EXISTS person_match_status ON person_match(o_id, status);
+
+-- Bundles whose existing records are to be indexed, worked through in batches in the background
+CREATE TABLE IF NOT EXISTS person_index_job (
+	group_survey_ident text CONSTRAINT pk_person_index_job PRIMARY KEY,
+	o_id integer,
+	requested_at TIMESTAMP WITH TIME ZONE,
+	last_prikey integer default 0,
+	done_cases integer default 0,
+	total_cases integer default 0,
+	finished_at TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE person_index_job OWNER TO ws;
+
+DROP SEQUENCE IF EXISTS map_overlay_seq CASCADE;
+CREATE SEQUENCE map_overlay_seq START 1;
+ALTER SEQUENCE map_overlay_seq OWNER TO ws;
+
+-- Map overlays: named polygons, such as provinces, shared by an organisation.  The polygons are in
+-- map_overlay_feature in the results database
+DROP TABLE IF EXISTS map_overlay CASCADE;
+CREATE TABLE map_overlay (
+	id integer DEFAULT NEXTVAL('map_overlay_seq') CONSTRAINT pk_map_overlay PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text,
+	description text,
+	file_name text,
+	key_property text,				-- The property that names each polygon, matched against answers
+	label_property text,			-- The property shown for each polygon
+	properties text,				-- JSON array of the polygons' property names
+	features integer,
+	changed_by text,
+	changed_ts TIMESTAMP WITH TIME ZONE
+	);
+CREATE UNIQUE INDEX map_overlay_name ON map_overlay(o_id, name);
+ALTER TABLE map_overlay OWNER TO ws;
+
+-- External modules: optional components deployed separately from the core, such as a set of reports
+-- written for one installation.  A module records itself here when it starts and is listed in the
+-- console's Modules menu while it is running.  Its settings are kept here so they survive a redeploy
+DROP TABLE IF EXISTS module CASCADE;
+CREATE TABLE module (
+	id text CONSTRAINT pk_module PRIMARY KEY,
+	name text,
+	version text,
+	home text,						-- Page the menu opens, relative to /module/<id>/
+	groups text,
+	orgs text,					-- JSON array of the security groups that can open the module
+	settings text,					-- JSON object, read and written only by the module
+	running boolean default false,
+	registered_ts TIMESTAMP WITH TIME ZONE
+	);
+ALTER TABLE module OWNER TO ws;
+
+-- Ingest module: report files (xlsx, csv, pdf form fields) mapped to surveys and submitted as records
+DROP SEQUENCE IF EXISTS report_mapping_seq CASCADE;
+CREATE SEQUENCE report_mapping_seq START 1;
+ALTER SEQUENCE report_mapping_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS report_mapping CASCADE;
+CREATE TABLE report_mapping (
+	id integer DEFAULT NEXTVAL('report_mapping_seq') CONSTRAINT pk_report_mapping PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	name text,
+	file_type text,				-- xlsx, csv or pdf
+	version integer default 1,	-- Incremented on each change
+	definition text,			-- JSON: identification rules, file values, targets
+	active boolean default true,
+	changed_by text,
+	changed_ts TIMESTAMP WITH TIME ZONE
+	);
+CREATE UNIQUE INDEX report_mapping_name ON report_mapping(o_id, name);
+ALTER TABLE report_mapping OWNER TO ws;
+
+DROP SEQUENCE IF EXISTS report_upload_seq CASCADE;
+CREATE SEQUENCE report_upload_seq START 1;
+ALTER SEQUENCE report_upload_seq OWNER TO ws;
+
+DROP TABLE IF EXISTS report_upload CASCADE;
+CREATE TABLE report_upload (
+	id integer DEFAULT NEXTVAL('report_upload_seq') CONSTRAINT pk_report_upload PRIMARY KEY,
+	o_id integer REFERENCES organisation(id) ON DELETE CASCADE,
+	mapping_id integer,			-- Mapping chosen or identified; null until identified
+	mapping_version integer,
+	mapping_snapshot text,		-- JSON copy of the mapping as used
+	source text,				-- upload or email
+	user_name text,
+	file_name text,				-- Name of the file as received
+	file_path text,				-- Where the file is stored
+	upload_time TIMESTAMP WITH TIME ZONE,
+	status text,				-- queued, processing, applying, success, failed
+	errors text,				-- JSON array of row / column / message
+	created integer default 0,
+	updated integer default 0,
+	processed_time TIMESTAMP WITH TIME ZONE,
+	worker_host text
+	);
+CREATE INDEX report_upload_status ON report_upload(status);
+CREATE INDEX report_upload_org ON report_upload(o_id, upload_time);
+ALTER TABLE report_upload OWNER TO ws;

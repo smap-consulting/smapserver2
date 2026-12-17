@@ -41,6 +41,9 @@ public class HtmlSanitise {
 	 * tables, their sizing attributes, and display so a link can be styled as a button.
 	 * No <style> blocks or <center>, use inline styles.
 	 */
+	// No elements allowed, only the text is kept
+	private static final PolicyFactory textPolicy = new HtmlPolicyBuilder().toFactory();
+
 	private static final PolicyFactory emailPolicy = new HtmlPolicyBuilder()
             .allowAttributes("src", "alt", "width", "height").onElements("img")
             .allowAttributes("href", "title").onElements("a")
@@ -106,6 +109,27 @@ public class HtmlSanitise {
 		sanitised = sanitised.replace("&gt;", ">");
 
 		return sanitised;
+	}
+
+	/*
+	 * Remove all markup, keeping only the text, for output that is not html such as a pdf,
+	 * a spreadsheet or a DOM text node.  Never use the result as HTML.
+	 */
+	public String toPlainText(String in) {
+		if(in == null) {
+			return null;
+		}
+		String text = textPolicy.sanitize(in.replaceAll("(?i)<br\\s*/?>", " "));
+		text = text.replace("&amp;", "&");
+		text = text.replace("&#39;", "'");
+		text = text.replace("&#34;", "\"");
+		text = text.replace("&#96;", "`");
+		text = text.replace("&#61;", "=");
+		text = text.replace("&#64;", "@");
+		text = text.replace("&#43;", "+");
+		text = text.replace("&lt;", "<");
+		text = text.replace("&gt;", ">");
+		return text.trim();
 	}
 
 	/*

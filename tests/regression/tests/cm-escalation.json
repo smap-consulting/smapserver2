@@ -1,7 +1,7 @@
 {
   "name": "cm-escalation",
   "group": "case-management",
-  "description": "Automatic assignment and escalation by notification (docs cm-assign.rst: Case Escalation, Automatic Assignment, Choosing the Form). A new record is assigned by a notification on its submission; an update escalates it to somebody else, in the form the notification names; in a bundle that allows one assignee an escalation to a role assigns one member of the role, and the bundle reports it does not allow multiple assignees, which is what the notification dialog warns about. The notifications assign only, they send no email. Keeps the surveys, the three notifications and the records each run adds.",
+  "description": "Automatic assignment and escalation by notification (docs cm-assign.rst: Case Escalation, Automatic Assignment, Choosing the Form). A new record is assigned by a notification on its submission; an update escalates it to somebody else, in the form the notification names; in a bundle that allows one assignee an escalation to a role assigns one member of the role, and the bundle reports it does not allow multiple assignees, which is what the notification dialog warns about. A record made closed is never escalated, and the history names the case rather than its instance id. The notifications assign only, they send no email. Keeps the surveys, the three notifications and the records each run adds.",
   "kind": "cm",
   "harness": "cm-escalation.js",
   "page": "/app/tasks/managed_forms.html",
@@ -36,6 +36,7 @@
     { "part": "setup" },
     { "part": "new", "wait": 180 },
     { "part": "escalate", "wait": 180 },
+    { "part": "closed", "wait": 180 },
     { "part": "role", "wait": 180 }
   ]
 }

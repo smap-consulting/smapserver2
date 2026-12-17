@@ -97,7 +97,7 @@ public class TableColumn {
 		String selName = null;
 		
 		if(isAttachment()) {
-			selName = "'" + attachmentPrefix + "' || " + column_name + " as " + column_name;
+			selName = GeneralUtilityMethods.attachmentSelect(attachmentPrefix, column_name) + " as " + column_name;
 		} else if(GeneralUtilityMethods.isGeometry(type)) {
 			selName = "ST_AsGeoJson(" + column_name + ") ";
 		} else if(isCalculate()) {

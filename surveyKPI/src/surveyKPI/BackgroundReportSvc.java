@@ -198,6 +198,8 @@ public class BackgroundReportSvc extends Application {
 			 * Apply additional security checks if this is a restore
 			 */
 			if(br.report_type.equals("restore")) {
+				// A restore drops the survey's tables, data that did not come from a submission is lost
+				org.smap.sdal.managers.ServerManager.checkEraseAllowed(sd, localisation);
 				if(GeneralUtilityMethods.isRestrictedDelete(sd)) {
 					try {
 						aRestricted.isAuthorised(sd, request, request.getRemoteUser());

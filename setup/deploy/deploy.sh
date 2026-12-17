@@ -142,7 +142,7 @@ chmod -R o-rwx /var/www/smap
 # smap bin
 cp ../install/subscribers.sh /smap_bin
 cp $deploy_from/subscribers.jar /smap_bin
-cp $deploy_from/codebook.jar /smap_bin
+rm -f /smap_bin/codebook.jar /smap_bin/gettemplate.sh		# Codebooks are now created by the server
 cp -r $deploy_from/subscribers/default /smap_bin
 cp -r $deploy_from/resources /smap_bin
 cp -r $deploy_from/scripts/* /smap_bin

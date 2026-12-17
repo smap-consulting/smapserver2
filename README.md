@@ -22,7 +22,6 @@ collection system.
 ### Other Projects
 
 * setup.  Scripts used for installation and upgrading of a Smap server.
-* codebook2.  A fork of the odk codebook for generating codebooks from survey templates.
 
 Follow the latest news about Smap on our [blog](http://blog.smap.com.au)
 
@@ -31,9 +30,6 @@ Follow the latest news about Smap on our [blog](http://blog.smap.com.au)
 *  Create a directory called "deploy" under your home directory, build scripts will put their output here
 *  Install Java SDK 11
 *  Clone this project
-* sdDAL
-    * Add javarosa-[version].jar as a maven jar library under classpath.  It can be found in surveyKPI/src/main/webapp/WEB_INF/lib. To add to maven:
-    * mvn org.apache.maven.plugins:maven-install-plugin:2.5.2:install-file -Dfile=../surveyKPI/src/main/webapp/WEB-INF/lib/javarosa-3.1.4.jar -DgroupId=smapserver -DartifactId=javarosa -Dversion=3.1.4 -Dpackaging=jar
 
 Smap is a web application and requires enterprise java.  We recommend using Apache Netbeans as an IDE due to its ease of use however instructions for setting up Eclipse are also included here.
 

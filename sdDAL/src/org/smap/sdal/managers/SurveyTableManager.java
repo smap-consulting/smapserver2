@@ -92,6 +92,7 @@ public class SurveyTableManager {
 	private boolean chart;
 	private String linked_sIdent;
 	private String requestingUser;
+	private String fileName;		// The reference data file requested
 	private String chart_key;
 	private boolean linked_s_pd = false;
 	private SqlFrag refFilterFrag = null;		// Reference data filter defined on the linker survey for this source survey
@@ -107,6 +108,7 @@ public class SurveyTableManager {
 		this.localisation = l;
 		this.requestingUser = user;
 		this.sId = sId;
+		this.fileName = fileName;
 
 		if(oId <= 0) {
 			log.fine("************************ Error: Create Survey Table Manager : Organisation id is less than or equal to 0");
@@ -610,12 +612,12 @@ public class SurveyTableManager {
 				linked_sIdent = GeneralUtilityMethods.getSurveyIdent(sd, sId);
 			} else {
 				linked_sId = GeneralUtilityMethods.getSurveyId(sd, linked_sIdent);
+				if(linked_sId == 0) {
+					throw new ApplicationException("Error: Survey with identifier " + linked_sIdent + " was not found");
+				}
 				if(!GeneralUtilityMethods.inSameOrganisation(sd, sId, linked_sId)) {
 					throw new ApplicationException("Cannot link to external survey: " + linked_sIdent + " as it is in a different organisation to the surveyId: " + sId);
 				}
-			}
-			if(linked_sId == 0) {
-				throw new ApplicationException("Error: Survey with identifier " + linked_sIdent + " was not found");
 			}
 
 			// 3.Get question names from appearance
@@ -1346,8 +1348,10 @@ public class SurveyTableManager {
 			status = true;
 
 		} catch (Exception e) {
-			log.log(Level.SEVERE, "Exception", e);
-			lm.writeLog(sd, sId, userIdent, LogManager.ERROR, "Creating CSV file: " + e.getMessage(), 0, null);
+			if(lm.writeLogRefHourly(sd, sId, userIdent, LogManager.ERROR, "Creating CSV file: " + e.getMessage(),
+					LogManager.REF_LINKED + fileName)) {
+				log.log(Level.SEVERE, "Exception", e);
+			}
 			status = false;
 		} finally {
 			if (pstmtData != null) {try {pstmtData.close();} catch (Exception e) {}}
@@ -1460,7 +1464,9 @@ public class SurveyTableManager {
 		try {
 
 			int linked_sId = GeneralUtilityMethods.getSurveyId(sd, linked_sIdent);
-			
+			if(linked_sId == 0) {
+				throw new ApplicationException("Error: Survey with identifier " + linked_sIdent + " was not found");
+			}
 			if(!GeneralUtilityMethods.inSameOrganisation(sd, sId, linked_sId)) {
 				log.fine("---------------------------- Authorisation exception");
 				throw new ApplicationException("Cannot link to external survey: " + linked_sIdent + " as it is in a different organisation");

@@ -223,7 +223,7 @@ counts and failures when the output would be long, as the tool truncates it.
      the browser can serve an old copy of the history.  ({user} = the whoami user.)
    - `cm`: the case management tests (`group` "case-management"), which cover the docs' case-management.rst and the
      pages it links, the task tests (`group` "tasks"), which cover tasks.rst and the pages it links, and the module tests
-     (`group` "modules"), which cover hiding modules from a user and the module a user starts in.  Everything runs in the browser, so no MCP survey step is needed: each test makes its own surveys
+     (`group` "modules"), which cover hiding modules from a user and the module a user starts in.  map-overlay (`group` "dashboard") is also run this way: it covers map overlays in Shared Resources and dashboard maps grouped by them.  Everything runs in the browser, so no MCP survey step is needed: each test makes its own surveys
      from an xlsx the first time.  The test's `harness` is run with `harness/cm-lib.js` put in front of it, the pair
      wrapped as `window.__rt = (async (CFG) => { <cm-lib.js> <harness> })(<config>)`; store both bodies and the test
      file in localStorage once (see Running a harness).  Open `{server}{page}`, and run each of the test's `parts` in
@@ -237,13 +237,27 @@ counts and failures when the output would be long, as the tool truncates it.
      repeat one.  Names the tests use: users `tom` and `sally1`, role `Accounts` (it must have a member) and role
      `Ops demo - Field` (exactly two members, as task-assign-rule assigns to both).  The module tests make the user `modules-test`
      (an enumerator whose password nobody knows) and keep it; module-menu changes the logged in user's own hidden and
-     start modules and its restore part puts them back, so run restore even when an earlier part fails.
+     start modules and its restore part puts them back, so run restore even when an earlier part fails.  The data protection test (`group` "data-protection", rtbf-redact) needs the user to be a data protection officer and an
+   administrator, and redactions enabled for the organisation; its restore part drops and reloads its own survey's data only.  audit-erase needs
+   an organisation administrator who can delete results, and deletes its own survey's results each run.  legal-hold also needs
+   the security manager group, releases its own holds, and deletes its own survey's results at the end of each run; run
+   its release part even when an earlier part fails, so no hold is left in place.  retention needs a server owner
+   who is a security manager and organisation administrator; it disposes of its own survey's cases only, as of two months
+   ahead, and its cleanup part removes the retention and deletes the survey's results, so run cleanup even when an earlier
+   part fails.  log-retention needs a server owner; its saves are all meant to be refused, and one that is accepted is
+   put back at once.  erase-settings needs a server owner who is an administrator; it turns
+   Allow erasing off (a write part) and its restore part puts it back, so run restore even when an earlier part fails;
+   it deletes its own survey's results and erases its own second survey each run.
+   ingest (`group` "ingest") needs the ingest tables (setup/deploy/sd.sql) and the upload subscriber running, which
+   applies the files it sends; run it as an administrator.  ingest-submit (same group and harness) runs after it, logged in as a
+   user in the Template Data Submit group who is not an administrator and can reach the project of 'Ingest test': ask the user
+   to log in as that user in the tab and wait, and pass that user as `user`.
 4. Do not submit forms.  Tests leave no data, apart from the settings-secrets write checks, which
    put the setting they use back as it was, the records and tasks the xss test keeps in its own
    survey, the records and trail the dashboard-map test keeps, the records and grid the
    dashboard-region test keeps, the records the sqli-filter and sqli-autoupdate tests keep, and the
    records and duplicate upload the submission-totals test keeps, and the records the update-conflicts
-   test adds to its own surveys, one per scenario each run, and the two records the case-alerts test adds each run, and the notifications the conflict-notifications test keeps on the update-conflicts surveys and the six records it adds to them each run, and the notification the operational-issues test keeps on the case-alerts survey and the record it adds there each run, and the survey and two notifications the multiple-assignees test keeps and the three records it adds each run, and the survey, record, notification and task group the server-expressions test keeps, and the survey the form-expressions test keeps, and the survey the xform-upload test keeps, and the survey, notification and record the case-states test keeps (plus a new record each run), and for each `cm` test the surveys, notifications, alert and records its description says it keeps; cm-conversations also keeps its number 61491570006 (from the range reserved for fiction) linked to its survey, and clears the webhook secret it set.  The task tests delete or cancel the tasks each run makes for other people, and task-rule-existing and task-email remove the rules they make each run; task-email's tasks go to addresses on example.invalid and are never sent.  module-xls deletes the users its upload makes.
+   test adds to its own surveys, one per scenario each run, and the two records the case-alerts test adds each run, and the notifications the conflict-notifications test keeps on the update-conflicts surveys and the six records it adds to them each run, and the notification the operational-issues test keeps on the case-alerts survey and the record it adds there each run, and the survey and two notifications the multiple-assignees test keeps and the three records it adds each run, and the survey, record, notification and task group the server-expressions test keeps, and the survey the form-expressions test keeps, and the survey and redacted records the rtbf-redact test keeps (one per run), and the survey and the audit of its erased results the audit-erase test keeps, and the survey and released holds the legal-hold test keeps, and the survey and audit of disposals the retention test keeps, and the survey the erase-settings test keeps (its second survey is made and erased each run), and the two surveys the case-links test keeps and the four records it adds each run, and the two surveys the linked-references test keeps and the three records it adds each run, and the survey the xform-upload test keeps, and the survey, four records and overlay the map-overlay test keeps, and the survey, notification and record the case-states test keeps (plus a new record each run), and the two surveys, three mappings, records and uploads the ingest test keeps (see its description), and the record and two uploads ingest-submit adds each run, and for each `cm` test the surveys, notifications, alert and records its description says it keeps; cm-conversations also keeps its number 61491570006 (from the range reserved for fiction) linked to its survey, and clears the webhook secret it set.  The task tests delete or cancel the tasks each run makes for other people, and task-rule-existing and task-email remove the rules they make each run; task-email's tasks go to addresses on example.invalid and are never sent.  module-xls deletes the users its upload makes.
 
 ## Report
 

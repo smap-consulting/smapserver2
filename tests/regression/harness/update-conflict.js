@@ -7,7 +7,7 @@
 //   {"save": "<label>", "survey": "a" | "b", "opened": "<label of the version opened>" | absent for a new record,
 //    "answers": {...}, "rows": [{"visit_note": ..., "rowId": ...}], "noRowIds": true}
 // A console step changes the record in the console, as a person would, and labels the new version:
-//   {"console": "<label>", "opened": "<label>", "updates": [{"name": ..., "value": ...}]}
+//   {"console": "<label>", "opened": "<label>", "updates": [{"name": ..., "value": ...}], "refused": true if a 409 is expected}
 // A resolve step reviews the latest conflict on the record:
 //   {"resolve": {"0": "theirs"}}
 // An expect step checks the latest version of the record:
@@ -91,6 +91,11 @@ for (const step of sc.steps) {
 		const text = await r.text();
 		let v = null;
 		try { v = JSON.parse(text); } catch (e) { v = null; }
+		if (step.refused) {
+			// Somebody changed this answer after the version opened: refused, nothing saved
+			check('console ' + step.console + ' refused', r.status === 409 && text.length > 0, 'status ' + r.status + ' ' + text.slice(0, 120));
+			continue;
+		}
 		check('console ' + step.console, r.ok && v && v.instanceid, r.ok ? '' : 'status ' + r.status);
 		if (!(r.ok && v && v.instanceid)) break;
 		check('console made a new version', v.instanceid !== versions[step.opened], v.instanceid === versions[step.opened] ? 'changed in place' : '');

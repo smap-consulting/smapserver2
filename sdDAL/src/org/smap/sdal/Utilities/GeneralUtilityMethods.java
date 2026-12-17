@@ -670,6 +670,18 @@ public class GeneralUtilityMethods {
 	}
 
 	/*
+	 * Convert a display name to the name of a file that is downloaded, not stored
+	 * The same as convertDisplayNameToFileName except that hyphens are kept.  Do not use
+	 * it for stored files, their names have to match those already on disk.
+	 */
+	static public String convertDisplayNameToDownloadName(String name) {
+		String specRegex = "[\\.\\[\\\\^\\$\\|\\?\\*\\+\\(\\)\\]\"\';,:!@#&%/{}<>]";
+		String file_name = name.replaceAll(specRegex, "");
+		file_name = file_name.replaceAll(" ", "_");
+		return file_name;
+	}
+
+	/*
 	 * Add an attachment to a survey
 	 */
 	static public String createAttachments(Logger log, Connection sd, String srcName, File srcPathFile, String basePath, 
@@ -680,7 +692,9 @@ public class GeneralUtilityMethods {
 
 		// log.fine("Create attachments for source name: " + srcName);
 
-		if(srcName.startsWith("attachments/")) {
+		if(srcName.equals("[REDACTED]")) {
+			return srcName;		// Removed by a data protection redaction, there is no file
+		} else if(srcName.startsWith("attachments/")) {
 			return srcName;		// An existing image or file 
 		} else if(srcName.startsWith("app/attachments/")) {
 			// Remove the leading app/ and return the value
@@ -8813,6 +8827,14 @@ public class GeneralUtilityMethods {
 		}
 	}
 	
+	/*
+	 * SQL for a media answer as a link: the prefix followed by the stored path
+	 * An answer removed by a data protection redaction has no file and is returned as it is
+	 */
+	public static String attachmentSelect(String prefix, String column) {
+		return "case when " + column + " = '[REDACTED]' then " + column + " else '" + prefix + "' || " + column + " end";
+	}
+
 	public static boolean isAttachmentType(String type) {
 		boolean attachment = false;
 		if(type != null) {

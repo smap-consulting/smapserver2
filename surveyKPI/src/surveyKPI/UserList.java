@@ -942,6 +942,13 @@ public class UserList extends Application {
 			for(ApiToken t : tm.getTokens(sd, user, ApiTokenManager.SCOPE_APP)) {
 				if(t.revoked == null) {
 					keys.put("prefix", t.prefix);		// Enough to show one is set, never the value
+					// ISO instants (UTC) so the browser shows them in local time
+					if(t.created != null) {
+						keys.put("created", t.created.toInstant().toString());
+					}
+					if(t.last_used != null) {
+						keys.put("last_used", t.last_used.toInstant().toString());
+					}
 					break;
 				}
 			}

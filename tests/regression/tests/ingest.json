@@ -1,0 +1,97 @@
+{
+  "name": "ingest",
+  "group": "ingest",
+  "description": "Report ingestion (Ingest module, petro branch, 27.01: smapserver2 6e19ca5e7, 36335f498, 03e6d78dc, 07fc5ffef; prop-smapserver 753872fcc). Report files are sent to /surveyKPI/ingest/uploads and applied by the upload subscriber. Covers: an xlsx whose rows go to two surveys with a file value (create), a csv matched to its mapping by its rules that updates records by their key while blank cells leave values as they were and repeat rows are kept, a file with an error in the second survey that writes nothing to either (whole file atomic), a key twice in one file refused, a fillable pdf read with {n} fields, a dry run that writes nothing, and the uploads list, details and file download. Needs the upload subscriber running with ReportIngestProcessor and the ingest tables (setup/deploy/sd.sql). Runs as an administrator; the Template Data Submit view is the ingest-submit test. Keeps the surveys 'Ingest test' and 'Ingest test second', the mappings 'Ingest test csv', 'Ingest test xlsx' and 'Ingest test pdf' (updated each run, so their versions go up), and what each run makes: 5 records in the first survey (one sent as a device sends it, two from the xlsx, two from the pdf; two of them updated by the csv) and 2 in the second, and 5 uploads, 2 of them failed.",
+  "kind": "cm",
+  "harness": "ingest.js",
+  "page": "/app/ingest.html",
+  "prefix": "ing",
+  "parts": [
+    "setup",
+    "create",
+    "update",
+    "atomic",
+    "duplicate",
+    "pdf",
+    "dryrun",
+    "files"
+  ],
+  "surveys": {
+    "first": {
+      "name": "Ingest test",
+      "choices": {
+        "ing_status": [
+          {
+            "value": "open",
+            "label": "Open"
+          },
+          {
+            "value": "closed",
+            "label": "Closed"
+          }
+        ]
+      },
+      "questions": [
+        {
+          "type": "text",
+          "name": "site",
+          "label": "Site"
+        },
+        {
+          "type": "date",
+          "name": "visit_date",
+          "label": "Visit date"
+        },
+        {
+          "type": "integer",
+          "name": "count",
+          "label": "Count"
+        },
+        {
+          "type": "select_one ing_status",
+          "name": "status",
+          "label": "Status"
+        },
+        {
+          "type": "text",
+          "name": "notes",
+          "label": "Notes"
+        },
+        {
+          "type": "begin repeat",
+          "name": "items",
+          "label": "Items"
+        },
+        {
+          "type": "text",
+          "name": "item",
+          "label": "Item"
+        },
+        {
+          "type": "end repeat",
+          "name": ""
+        }
+      ]
+    },
+    "second": {
+      "name": "Ingest test second",
+      "questions": [
+        {
+          "type": "text",
+          "name": "site",
+          "label": "Site"
+        },
+        {
+          "type": "decimal",
+          "name": "reading",
+          "label": "Reading"
+        },
+        {
+          "type": "text",
+          "name": "region",
+          "label": "Region"
+        }
+      ]
+    }
+  }
+}

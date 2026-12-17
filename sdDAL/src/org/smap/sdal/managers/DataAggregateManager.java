@@ -242,7 +242,7 @@ public class DataAggregateManager {
 	 * drift apart, and so the clauses and their parameters are written in the same order in one
 	 * place rather than two.
 	 */
-	private Where where(Connection sd, Query q) throws Exception {
+	Where where(Connection sd, Query q) throws Exception {		// Also used by CodebookFrequencyManager
 
 		Where w = new Where();
 		StringBuilder sql = new StringBuilder(" where true");
@@ -303,7 +303,7 @@ public class DataAggregateManager {
 	}
 
 	/* The restriction, and the parameters that go with it, kept together so they cannot be reordered */
-	private static class Where {
+	static class Where {
 		String sql;
 		String tz;
 		ArrayList<SqlFrag> roleFilters;

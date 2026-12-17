@@ -1,5 +1,6 @@
 // Message conversations, from inbound SMS posted as Vonage posts them.  Parts:
-//   setup      (write) the survey, the made-up number linked to it, and a webhook secret if none is set
+//   setup      (write) the survey, the made-up number linked to it, cases an earlier run left open closed, and a webhook
+//              secret if none is set
 //   first      the first message from number A makes a case
 //   append     A's next message is added to it
 //   other      a message from number B makes B's own case
@@ -8,12 +9,22 @@
 //   reference  A's message with #<first case> is added to that case only
 //   move       a message moved from A's first case to a case of its own
 //   closed     B's case closed in the console, then B's next message makes a new case
-//   cleanup    (write) the webhook secret cleared if setup set it
+//   cleanup    (write) this run's open cases closed, and the webhook secret cleared if setup set it
 // Messages are applied by a background process, so a part returns pending until its message is in.
 const [numA, numB] = T.theirNumbers;
 const tag = label => '[' + T.prefix + ' ' + CONFIG.run + ' ' + label + ']';	// Marks this run's messages
 const items = rec => { try { const v = pick(rec, 'cv_msg'); return Array.isArray(v) ? v : JSON.parse(v || '[]'); } catch (e) { return []; } };
 const texts = rec => items(rec).map(i => i.msg || '');
+// Cases from the test's numbers that are still open would take the next messages, so the setup closes any an earlier run
+// left and the cleanup closes this run's
+async function closeOpenCases(a, what) {
+	for (const r of await records(a.ident)) {
+		if ([numA, numB].includes(pick(r, 'cv_from')) && !closedAt(r)) {
+			const u = await consoleUpdate(a.id, a.group, pick(r, 'instanceid') || pick(r, 'uuid'), [{ name: 'cv_state', value: 'closed' }]);
+			check(what, u.ok, u.status);
+		}
+	}
+}
 // This run's cases from a number, the oldest first
 async function casesOf(num) {
 	const rows = await records(S.a.ident);
@@ -55,6 +66,7 @@ if (CONFIG.part === 'setup' || CONFIG.part === 'cleanup') {
 		if (a) {
 			const err = await setCase(a.id, { ...T.survey.caseSettings, multipleAssignees: false });
 			check('case settings', !err, err);
+			await closeOpenCases(a, 'case left open by an earlier run closed');
 			const oId = (await getJson('/surveyKPI/user')).o_id;
 			let nums = await getJson('/surveyKPI/smsnumbers');
 			if (!nums.some(n => n.ourNumber === T.ourNumber)) {
@@ -78,6 +90,9 @@ if (CONFIG.part === 'setup' || CONFIG.part === 'cleanup') {
 			result.state = { a, secret, setSecret: !!secret, sent: {} };
 		}
 	} else {
+		if (S.a) {
+			await closeOpenCases(S.a, 'this run\'s open case closed');
+		}
 		if (S.setSecret) {
 			const server = await getJson('/surveyKPI/server');
 			const s = await post('/surveyKPI/server', { settings: { ...server, vonage_webhook_secret: '' } });
