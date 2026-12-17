@@ -637,6 +637,15 @@ public class ManagedForms extends Application {
 			if(!self && !isCaseAdmin(sd, request.getRemoteUser())) {
 				return Response.status(Status.FORBIDDEN).entity(localisation.getString("mf_unassign_admin")).build();
 			}
+			// Taking somebody else off needs access to the record under any row filter, as assigning does
+			if(!self) {
+				int oId = GeneralUtilityMethods.getOrganisationIdForSurvey(sd, sId);
+				Organisation organisation = GeneralUtilityMethods.getOrganisation(sd, oId);
+				if(!new RoleManager(localisation).canAccessRecord(sd, cResults, GeneralUtilityMethods.getSurveyIdent(sd, sId),
+						tableName, instanceId, request.getRemoteUser(), organisation.timeZone)) {
+					return Response.status(Status.FORBIDDEN).entity(localisation.getString("rec_na")).build();
+				}
+			}
 			CaseManager cm = new CaseManager(localisation);
 			int count = cm.removeOwners(sd, cResults, localisation, tableName, instanceId,
 					uIdent.equals("_all") ? null : java.util.List.of(uIdent), request.getRemoteUser(), null);

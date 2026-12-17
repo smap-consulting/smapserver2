@@ -83,7 +83,9 @@ public class CaseAssignTool extends AbstractMcpTool {
 				"instance_id", property("string", "The case's record, from data_query"),
 				"action", property("string",
 						"One of assign, release, lock, remove or unassign_all. Default assign. remove takes the "
-						+ "assignee off the case; unassign_all and release take everybody off."),
+						+ "assignee off the case; unassign_all and release take everybody off. A role, remove of "
+						+ "somebody else, unassign_all, and release where a case has several assignees need an "
+						+ "administrator or console administrator."),
 				"assignee", property("string",
 						"For assign: the username to give the case to.  For remove: the username to take off."),
 				"role", property("string",
@@ -136,11 +138,26 @@ public class CaseAssignTool extends AbstractMcpTool {
 		CaseManager cm = new CaseManager(ctx.localisation);
 
 		/*
+		 * As in the console, managing who has a case is for administrators: giving it to a role, taking
+		 * somebody else off, and taking everybody off.  Anyone can take themselves off.
+		 */
+		boolean multipleAssignees = tableForCase != null && cm.allowsMultipleAssignees(ctx.sd, tableForCase);
+		boolean needsCaseAdmin = (action.equals("assign") && roleName != null && !roleName.trim().isEmpty())
+				|| (action.equals("remove") && (assignee == null || !assignee.trim().equals(ctx.user)))
+				|| action.equals("unassign_all")
+				|| (action.equals("release") && multipleAssignees);
+		if(needsCaseAdmin && !GeneralUtilityMethods.hasSecurityGroup(ctx.sd, ctx.user, Authorise.ADMIN_ID)
+				&& !GeneralUtilityMethods.hasSecurityGroup(ctx.sd, ctx.user, Authorise.CONSOLE_ADMIN_ID)) {
+			return new MCPToolResult("Only an administrator or console administrator can give a case to a role, "
+					+ "take somebody else off a case, or take everybody off one. Nothing was changed.", true);
+		}
+
+		/*
 		 * A role, or taking people off, are about the set of people who have a case
 		 */
 		if(tableForCase != null && ((action.equals("assign") && roleName != null && !roleName.trim().isEmpty())
 				|| action.equals("remove") || action.equals("unassign_all"))) {
-			boolean multiple = cm.allowsMultipleAssignees(ctx.sd, tableForCase);
+			boolean multiple = multipleAssignees;
 			int changed;
 			String text;
 			if(action.equals("assign")) {
