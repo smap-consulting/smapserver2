@@ -498,7 +498,7 @@ BEGIN
 		JOIN pg_class c ON c.oid = i.indexrelid
 		WHERE NOT i.indisvalid
 		  AND c.relname IN ('idx_ue_p_status_ident', 'idx_ue_ident_ueid', 'idx_ue_db_status_rare',
-			'idx_ue_ident_totals', 'idx_ue_null_status')
+			'idx_ue_ident_totals', 'idx_ue_null_status', 'idx_ue_o_id_ueid')
 	LOOP
 		RAISE NOTICE 'dropping invalid index % left by an interrupted build', r.relname;
 		EXECUTE format('DROP INDEX %I', r.relname);
@@ -529,6 +529,11 @@ create index concurrently if not exists idx_ue_db_status_rare on upload_event (d
 create index concurrently if not exists idx_ue_null_status on upload_event (p_id, ident, upload_time)
 	include (status, imei) where db_status is null;
 drop index concurrently if exists idx_ue_not_loaded;
+
+-- Submissions API without a survey: o_id is the only filter, so without this index
+-- "ue_id < start order by ue_id desc limit n" walks back through every organisation's uploads
+-- until it finds n of this one.  With o_id fixed the index is ordered by ue_id and stops after n.
+create index concurrently if not exists idx_ue_o_id_ueid on upload_event (o_id, ue_id);
 
 -- Superseded by the indexes above, which have these as a leading column
 drop index concurrently if exists idx_ue_p_id;

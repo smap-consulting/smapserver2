@@ -843,6 +843,8 @@ CREATE INDEX idx_ue_ident_totals ON upload_event (ident, ue_id) INCLUDE (p_id, d
 CREATE INDEX idx_ue_db_status_rare ON upload_event (db_status) WHERE db_status IS DISTINCT FROM 'success';
 -- Monitor totals of uploads not loaded and upload errors, without reading the table
 CREATE INDEX idx_ue_null_status ON upload_event (p_id, ident, upload_time) INCLUDE (status, imei) WHERE db_status IS NULL;
+-- Submissions API without a survey: with o_id fixed the index is ordered by ue_id
+CREATE INDEX idx_ue_o_id_ueid ON upload_event (o_id, ue_id);
 -- Rows are updated two or three times after insert as the subscriber records progress, and
 -- index only scans on the indexes above need the visibility map kept current
 ALTER TABLE upload_event SET (

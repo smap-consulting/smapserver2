@@ -55,6 +55,9 @@ import org.smap.sdal.managers.SubmissionsManager;
 @Path("/v1/submissions")
 public class Submissions extends Application {
 
+	// Under the Cloudflare origin timeout of 100 seconds, after which nobody is waiting for the answer
+	private static final int QUERY_TIMEOUT_SECS = 90;
+
 	Authorise a = null;
 	Authorise aSuper = null;
 
@@ -155,6 +158,7 @@ public class Submissions extends Application {
 		Timestamp endTime = GeneralUtilityMethods.filterEndTime(endDate, null, tz);
 
 		PrintWriter outWriter = null;
+		ResourceBundle localisation = null;
 		try {
 		
 			response.setContentType("application/json; charset=UTF-8");
@@ -162,7 +166,7 @@ public class Submissions extends Application {
 			outWriter = response.getWriter();
 			
 			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
-			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
+			localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 			
 			if(!GeneralUtilityMethods.isApiEnabled(sd, request.getRemoteUser())) {
 				throw new ApplicationException(localisation.getString("susp_api"));
@@ -198,6 +202,7 @@ public class Submissions extends Application {
 					stopat,
 					survey_ident);
 			pstmt.setFetchSize(100);	
+			pstmt.setQueryTimeout(QUERY_TIMEOUT_SECS);		// Cancel the query on the database if the request is abandoned
 			
 			log.info("Get submissions: " + pstmt.toString());
 			rs = pstmt.executeQuery();
@@ -230,6 +235,16 @@ public class Submissions extends Application {
 				outWriter.print("}");	// close
 			}
 
+		} catch (SQLException e) {
+			try {sd.setAutoCommit(true);} catch(Exception ex) {};
+			log.log(Level.SEVERE, "Exception", e);
+			if("57014".equals(e.getSQLState()) && !response.isCommitted()) {	// Cancelled by the query timeout
+				response.resetBuffer();
+				response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+				outWriter.print(localisation != null ? localisation.getString("api_sub_timeout") : "timeout");
+			} else {
+				outWriter.print(e.getMessage());
+			}
 		} catch (Exception e) {
 			try {sd.setAutoCommit(true);} catch(Exception ex) {};
 			log.log(Level.SEVERE, "Exception", e);
