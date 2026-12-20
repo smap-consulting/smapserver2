@@ -27,6 +27,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -91,7 +96,8 @@ public class Submissions extends Application {
 			@QueryParam("endDate") Date endDate,
 			@QueryParam("stopat") int stopat,
 			@QueryParam("user") String user,
-			@QueryParam("links") String links
+			@QueryParam("links") String links,
+			@QueryParam("processedAfter") String processedAfter	// Only submissions processed after this time
 			) throws ApplicationException, Exception { 
 		
 		getSubmissions(request, response, start, limit,  tz, geojson, 
@@ -100,7 +106,8 @@ public class Submissions extends Application {
 				user,
 				links,
 				stopat,
-				survey_ident);
+				survey_ident,
+				processedAfter);
 		
 		return Response.ok().build();
 	}
@@ -122,7 +129,8 @@ public class Submissions extends Application {
 			String user,
 			String links,
 			int stopat,
-			String survey_ident
+			String survey_ident,
+			String processedAfter
 			) throws ApplicationException, Exception { 
 
 		String connectionString = "koboToolboxApi - get data records";
@@ -171,6 +179,17 @@ public class Submissions extends Application {
 			if(!GeneralUtilityMethods.isApiEnabled(sd, request.getRemoteUser())) {
 				throw new ApplicationException(localisation.getString("susp_api"));
 			}
+			
+			Timestamp processedAfterTime = null;
+			if(processedAfter != null && processedAfter.trim().length() > 0) {
+				try {
+					processedAfterTime = parseTime(processedAfter, tz);
+				} catch (DateTimeParseException e) {
+					response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+					outWriter.print(localisation.getString("api_bad_processed_after"));	// Request value not echoed
+					return;
+				}
+			}
 
 			if(isGeoJson) {
 				outWriter.print("{\"type\":\"FeatureCollection\",");		// type
@@ -183,6 +202,8 @@ public class Submissions extends Application {
 			
 			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());
 			SubmissionsManager subMgr = new SubmissionsManager(localisation, tz);
+			subMgr.setProcessedAfter(processedAfterTime);		// Before the where clause is built
+			subMgr.setIncProcessedTime(true);
 			String whereClause = subMgr.getWhereClause(user, oId, dateId, startTime, endTime, stopat, survey_ident);	
 				
 			// page the results to reduce memory usage
@@ -264,5 +285,28 @@ public class Submissions extends Application {
 	}
 
 
-}
+	/*
+	 * Parse an ISO 8601 date and time.  With an offset or Z it is exact, without one it is taken
+	 * to be in the request's timezone.  A space may stand in for the T, and for the + of an
+	 * offset, which arrives as a space when the client does not encode it.
+	 */
+	private static Timestamp parseTime(String value, String tz) throws DateTimeParseException {
+		String v = value.trim();
+		if(v.length() > 10 && v.charAt(10) == ' ') {
+			v = v.substring(0, 10) + "T" + v.substring(11);
+		}
+		v = v.replaceFirst(" (\\d{2}(:?\\d{2})?)$", "+$1");
+		try {
+			return Timestamp.from(OffsetDateTime.parse(v).toInstant());
+		} catch (DateTimeParseException e) {
+			ZoneId zone;
+			try {
+				zone = ZoneId.of(tz);
+			} catch (Exception ex) {
+				zone = ZoneOffset.UTC;
+			}
+			return Timestamp.from(LocalDateTime.parse(v).atZone(zone).toInstant());
+		}
+	}
 
+}

@@ -46,6 +46,24 @@ public class SubmissionsManager {
 	String tz;
 	LogManager lm = new LogManager();		// Application log
 	
+	/*
+	 * Submissions API only: return submissions processed after this time, and include the
+	 * processing time in each record.  A submission becomes visible when it is processed, which
+	 * is not in prikey order, and a retry or survey reload processes it again, so a client
+	 * that keeps the latest processing time it has seen misses nothing, unlike one that keeps
+	 * the latest prikey.
+	 */
+	Timestamp processedAfter = null;
+	boolean incProcessedTime = false;
+	
+	public void setProcessedAfter(Timestamp processedAfter) {
+		this.processedAfter = processedAfter;
+	}
+	
+	public void setIncProcessedTime(boolean incProcessedTime) {
+		this.incProcessedTime = incProcessedTime;
+	}
+	
 	public SubmissionsManager(ResourceBundle l, String tz) {
 		localisation = l;
 		if(tz == null) {
@@ -83,6 +101,11 @@ public class SubmissionsManager {
 		if(survey_ident != null) {
 			whereClause.append(getJoin(whereClause));
 			whereClause.append("ue.ident = ?");
+		}
+		
+		if(processedAfter != null) {
+			whereClause.append(getJoin(whereClause));
+			whereClause.append("ue.processed_time > ?");
 		}
 		
 		// RBAC
@@ -164,7 +187,8 @@ public class SubmissionsManager {
 				+ "to_char(timezone(?, ue.start_time), 'YYYY-MM-DD HH24:MI:SS') as start_time,"
 				+ "to_char(timezone(?, ue.end_time), 'YYYY-MM-DD HH24:MI:SS') as end_time,"
 				+ "ue.imei,"
-				+ "to_char(timezone(?, ue.scheduled_start), 'YYYY-MM-DD HH24:MI:SS') as scheduled_start"
+				+ "to_char(timezone(?, ue.scheduled_start), 'YYYY-MM-DD HH24:MI:SS') as scheduled_start,"
+				+ "to_char(ue.processed_time at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as processed_time"
 				+ " ");
 		sql2.append("from upload_event ue ");
 		sql2.append("left outer join survey s on ue.s_id = s.s_id ");
@@ -198,6 +222,9 @@ public class SubmissionsManager {
 		}
 		if(survey_ident != null) {
 			pstmt.setString(attribIdx++, survey_ident);
+		}
+		if(processedAfter != null) {
+			pstmt.setTimestamp(attribIdx++, processedAfter);
 		}
 		pstmt.setString(attribIdx++, requestingUser);		// For RBAC
 		
@@ -257,7 +284,9 @@ public class SubmissionsManager {
 		jp.put(localisation.getString("a_st"), resultSet.getString("start_time"));
 		jp.put(localisation.getString("a_et"), resultSet.getString("end_time"));
 		jp.put(localisation.getString("a_sched"), resultSet.getString("scheduled_start"));
-		jp.put(localisation.getString("a_sched"), resultSet.getString("scheduled_start"));
+		if(incProcessedTime) {
+			jp.put("processed_time", resultSet.getString("processed_time"));		// UTC, ISO 8601
+		}
 		if(getUser) {
 			jp.put(localisation.getString("a_user"), resultSet.getString("user_name"));
 		}

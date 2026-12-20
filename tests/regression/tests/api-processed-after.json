@@ -1,0 +1,15 @@
+{
+  "name": "api-processed-after",
+  "group": "api",
+  "kind": "api",
+  "description": "processedAfter and processed_time on /api/v1/submissions (27.01): processed_time on every record, only records processed after the time returned, the same time written with offsets, a space or no offset (tz), strictly after, invalid values refused with 400 without repeating them, results unchanged without it, paging with start, organisation wide.  Submits one record to its survey each run (kept).",
+  "survey": {
+    "name": "Processed after test",
+    "project": "A project",
+    "questions": [
+      { "name": "pa_note", "type": "string", "label": "Note" }
+    ]
+  },
+  "harness": "api-processed-after.py",
+  "config": { "wait": 180 }
+}
