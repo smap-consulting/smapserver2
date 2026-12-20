@@ -127,6 +127,30 @@ PYEOF
     echo "JDBC pool validation added - Tomcat restart required to take effect"
 fi
 
+# Servers behind Cloudflare: refresh the Cloudflare address ranges that mod_remoteip trusts to
+# supply the client address.  Only done where remoteip has been set up with CF-Connecting-IP, and
+# the existing file is kept unless the new ranges are all fetched and Apache accepts them.
+for REMOTEIP_CONF in /etc/apache2/conf-available/remoteip.conf /etc/httpd/conf.d/remoteip.conf /etc/apache2/conf.d/remoteip.conf; do
+    if [ -f "$REMOTEIP_CONF" ] && grep -q "^RemoteIPHeader CF-Connecting-IP" "$REMOTEIP_CONF"; then
+        echo "Refreshing Cloudflare address ranges in $REMOTEIP_CONF"
+        CF_RANGES=$( { curl -fsS --max-time 20 https://www.cloudflare.com/ips-v4; echo; curl -fsS --max-time 20 https://www.cloudflare.com/ips-v6; } 2>/dev/null )
+        CF_COUNT=$(echo "$CF_RANGES" | grep -cE '^[0-9a-fA-F:.]+/[0-9]+$')
+        if [ "$CF_COUNT" -ge 10 ] && ! echo "$CF_RANGES" | grep -vE '^[0-9a-fA-F:.]+/[0-9]+$' | grep -q .; then
+            cp "$REMOTEIP_CONF" "$REMOTEIP_CONF.bak"
+            { echo "RemoteIPHeader CF-Connecting-IP"; echo "$CF_RANGES" | sed -n 's|^\([0-9a-fA-F:.]*/[0-9]*\)$|RemoteIPTrustedProxy \1|p'; } > "$REMOTEIP_CONF"
+            if apachectl -t >/dev/null 2>&1; then
+                systemctl reload $APACHE_SERVICE
+                echo "$CF_COUNT Cloudflare ranges trusted"
+            else
+                cp "$REMOTEIP_CONF.bak" "$REMOTEIP_CONF"
+                echo "Apache rejected the new Cloudflare ranges, the previous ones are kept"
+            fi
+        else
+            echo "Could not fetch the Cloudflare ranges, the previous ones are kept"
+        fi
+    fi
+done
+
 # The Apache version was checked by platform_setup
 a_config_dir=$APACHE_SITE_DIR
 
