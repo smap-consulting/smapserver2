@@ -38,6 +38,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.HashMap;
@@ -1014,6 +1015,21 @@ public class GeneralUtilityMethods {
 	/*
 	 * Return the users language
 	 */
+	/*
+	 * API v1 field names that come from the translations.  French, Arabic and Hindi were given translations of
+	 * them in 27.01; before that those languages fell back to English, so integrations expect the English names.
+	 * They keep getting them.  Languages that had translations earlier keep theirs.
+	 */
+	private static final Set<String> API_V1_ENGLISH_KEYS = new HashSet<>(Arrays.asList("fr", "ar", "hi"));
+	
+	static public ResourceBundle getApiV1Keys(ResourceBundle localisation, String language) {
+		if(language != null && API_V1_ENGLISH_KEYS.contains(language)) {
+			return ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", Locale.ROOT,
+					ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT));
+		}
+		return localisation;
+	}
+	
 	static public String getUserLanguage(Connection sd, HttpServletRequest request, String user) throws SQLException {
 		return getUserContext(sd, request, user).language;
 	}

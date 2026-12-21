@@ -173,7 +173,8 @@ public class Submissions extends Application {
 			response.setCharacterEncoding("UTF-8");
 			outWriter = response.getWriter();
 			
-			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
+			String language = GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser());
+			Locale locale = new Locale(language);
 			localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 			
 			if(!GeneralUtilityMethods.isApiEnabled(sd, request.getRemoteUser())) {
@@ -204,6 +205,7 @@ public class Submissions extends Application {
 			SubmissionsManager subMgr = new SubmissionsManager(localisation, tz);
 			subMgr.setProcessedAfter(processedAfterTime);		// Before the where clause is built
 			subMgr.setIncProcessedTime(true);
+			subMgr.setKeys(GeneralUtilityMethods.getApiV1Keys(localisation, language));
 			String whereClause = subMgr.getWhereClause(user, oId, dateId, startTime, endTime, stopat, survey_ident);	
 				
 			// page the results to reduce memory usage

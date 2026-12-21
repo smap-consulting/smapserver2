@@ -42,7 +42,8 @@ import org.smap.sdal.model.GroupDetails;
 public class SubmissionsManager {
 
 	private static Logger log = Logger.getLogger(SubmissionsManager.class.getName());
-	private static ResourceBundle localisation;
+	private ResourceBundle localisation;		// Per request: a static field let concurrent users' languages mix
+	private ResourceBundle keys;				// Field names in the output, normally the user's language
 	String tz;
 	LogManager lm = new LogManager();		// Application log
 	
@@ -64,8 +65,16 @@ public class SubmissionsManager {
 		this.incProcessedTime = incProcessedTime;
 	}
 	
+	/*
+	 * API v1 only: the bundle the record field names come from, when it is not the user's language
+	 */
+	public void setKeys(ResourceBundle keys) {
+		this.keys = keys;
+	}
+	
 	public SubmissionsManager(ResourceBundle l, String tz) {
 		localisation = l;
+		keys = l;
 		if(tz == null) {
 			tz = "UTC";
 		}
@@ -261,7 +270,7 @@ public class SubmissionsManager {
 		}
 
 		jp.put("prikey", resultSet.getString("ue_id"));									// prikey
-		jp.put(localisation.getString("a_name"), resultSet.getString("survey_name"));		// survey name
+		jp.put(keys.getString("a_name"), resultSet.getString("survey_name"));		// survey name
 		jp.put("s_id", resultSet.getString("s_id"));										// survey id
 		
 		// Get the ident of the currently active survey version
@@ -275,20 +284,20 @@ public class SubmissionsManager {
 		
 		jp.put("survey_ident", ident);								// survey ident
 		jp.put("instanceid", resultSet.getString("instanceid"));							// instanceId
-		jp.put(localisation.getString("a_device"), resultSet.getString("imei"));
-		jp.put(localisation.getString("a_ut"), resultSet.getString("upload_time"));
-		jp.put(localisation.getString("ar_project"), resultSet.getString("project_name"));
-		jp.put(localisation.getString("a_sn"), resultSet.getString("survey_notes"));
-		jp.put(localisation.getString("a_in"), resultSet.getString("instance_name"));
-		jp.put(localisation.getString("a_id"), instanceId);
-		jp.put(localisation.getString("a_st"), resultSet.getString("start_time"));
-		jp.put(localisation.getString("a_et"), resultSet.getString("end_time"));
-		jp.put(localisation.getString("a_sched"), resultSet.getString("scheduled_start"));
+		jp.put(keys.getString("a_device"), resultSet.getString("imei"));
+		jp.put(keys.getString("a_ut"), resultSet.getString("upload_time"));
+		jp.put(keys.getString("ar_project"), resultSet.getString("project_name"));
+		jp.put(keys.getString("a_sn"), resultSet.getString("survey_notes"));
+		jp.put(keys.getString("a_in"), resultSet.getString("instance_name"));
+		jp.put(keys.getString("a_id"), instanceId);
+		jp.put(keys.getString("a_st"), resultSet.getString("start_time"));
+		jp.put(keys.getString("a_et"), resultSet.getString("end_time"));
+		jp.put(keys.getString("a_sched"), resultSet.getString("scheduled_start"));
 		if(incProcessedTime) {
 			jp.put("processed_time", resultSet.getString("processed_time"));		// UTC, ISO 8601
 		}
 		if(getUser) {
-			jp.put(localisation.getString("a_user"), resultSet.getString("user_name"));
+			jp.put(keys.getString("a_user"), resultSet.getString("user_name"));
 		}
 		
 		String location = resultSet.getString("location");
@@ -320,7 +329,7 @@ public class SubmissionsManager {
 			}
 		}
 		if(incMergedLocation) {
-			jp.put(localisation.getString("a_l"), location);		// For table	
+			jp.put(keys.getString("a_l"), location);		// For table	
 		}
 		
 		if(links) {

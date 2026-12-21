@@ -102,10 +102,12 @@ public class Users extends Application {
 		
 		try {
 			// Get the users locale
-			Locale locale = new Locale(GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));
+			String language = GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser());
+			Locale locale = new Locale(language);
 			ResourceBundle localisation = ResourceBundle.getBundle("org.smap.sdal.resources.SmapResources", locale);
 			
 			UserLocationManager ulm = new UserLocationManager(localisation, tz);
+			ulm.setKeys(GeneralUtilityMethods.getApiV1Keys(localisation, language));
 			response = Response.ok(ulm.getUserLocations(sd, 
 					pId,
 					0,

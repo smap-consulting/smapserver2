@@ -44,11 +44,20 @@ public class UserLocationManager {
 
 	private static Logger log =
 			Logger.getLogger(UserLocationManager.class.getName());
-	private static ResourceBundle localisation;
+	private ResourceBundle localisation;		// Per request: a static field let concurrent users' languages mix
+	private ResourceBundle keys;				// Field names in the output, normally the user's language
 	private String tz;
+
+	/*
+	 * API v1 only: the bundle the field names come from, when it is not the user's language
+	 */
+	public void setKeys(ResourceBundle keys) {
+		this.keys = keys;
+	}
 
 	public UserLocationManager(ResourceBundle l, String tz) {
 		localisation = l;
+		keys = l;
 		if(tz == null) {
 			tz = "UTC";
 		}
@@ -238,8 +247,8 @@ public class UserLocationManager {
 					}
 
 					jp.put("prikey", resultSet.getString("id"));
-					jp.put(localisation.getString("mf_u"), resultSet.getString("user_ident"));
-					jp.put(localisation.getString("u_ref_time"), resultSet.getString("refresh_time"));
+					jp.put(keys.getString("mf_u"), resultSet.getString("user_ident"));
+					jp.put(keys.getString("u_ref_time"), resultSet.getString("refresh_time"));
 					if(forDashboard) {
 						jp.put("_label", resultSet.getString("user_ident"));	// For labels
 						
@@ -276,8 +285,8 @@ public class UserLocationManager {
 				 */
 				if(forDashboard) {
 					columns.put("prikey");
-					columns.put(localisation.getString("mf_u"));
-					columns.put(localisation.getString("u_ref_time"));
+					columns.put(keys.getString("mf_u"));
+					columns.put(keys.getString("u_ref_time"));
 	
 					types.put("integer");
 					types.put("string");
