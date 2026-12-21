@@ -1279,6 +1279,7 @@ public class GeneralUtilityMethods {
 				+ "navbar_text_color, "
 				+ "email_task, "
 				+ "notification_webform, "
+				+ "coalesce(two_factor_required, false) as two_factor_required, "
 				+ "changed_by, "
 				+ "changed_ts,"
 				+ "admin_email, "
@@ -1334,6 +1335,7 @@ public class GeneralUtilityMethods {
 				org.appearance.navbar_text_color = resultSet.getString("navbar_text_color");
 				org.email_task = resultSet.getBoolean("email_task");
 				org.notification_webform = resultSet.getBoolean("notification_webform");
+				org.two_factor_required = resultSet.getBoolean("two_factor_required");
 				org.changed_by = resultSet.getString("changed_by");
 				org.changed_ts = resultSet.getString("changed_ts");
 				org.admin_email = resultSet.getString("admin_email");

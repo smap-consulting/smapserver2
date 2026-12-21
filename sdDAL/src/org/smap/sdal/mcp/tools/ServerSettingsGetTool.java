@@ -77,6 +77,8 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 		limits.put("keepLogArchiveYears", s.keep_log_archive_years);
 		limits.put("keepTrailDays", s.keep_trail_days);
 		limits.put("keepReportDays", s.keep_report_days);
+		limits.put("twoFactorRequired", s.two_factor_required);
+		limits.put("twoFactorGraceDays", s.two_factor_grace_days);
 
 		Map<String, Object> mcp = new LinkedHashMap<>();
 		mcp.put("enabled", s.mcp_enabled);
@@ -120,6 +122,9 @@ public class ServerSettingsGetTool extends AbstractMcpTool {
 				? "no limit" : String.valueOf(s.getMaxRecords()));
 		text.append("\n- minimum password entropy: ").append(s.password_strength)
 				.append(s.password_strength == 0 ? " - no strength check at all" : " bits");
+		text.append("\n- two factor authentication: ").append(s.two_factor_required
+				? "required for administrative users, " + s.two_factor_grace_days + " day(s) to set it up"
+				: "not required by the server (an organisation may require it)");
 		text.append("\n- erased data kept for: ").append(s.keep_erased_days).append(" day(s)");
 		text.append("\n- audit of erased data kept for: ").append(s.keep_audit_years).append(" year(s)");
 		text.append("\n- erasing data: ").append(s.allow_erase ? (s.sec_mgr_del ? "allowed, security managers only" : "allowed, administrators and security managers") : "turned off");

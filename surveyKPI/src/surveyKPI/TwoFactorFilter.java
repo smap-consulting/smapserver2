@@ -48,6 +48,10 @@ import jakarta.servlet.http.HttpServletResponse;
  * cookies being the real ones.
  *
  * Only the console is gated.  Password authenticated API and device access is unaffected.
+ *
+ * The same gate applies to a user who is required to set up two factor (by the server or their
+ * organisation) once the date to do so has passed: only the exempt services, which include
+ * enrolment, work until they have.
  */
 public class TwoFactorFilter implements Filter {
 
@@ -91,22 +95,37 @@ public class TwoFactorFilter implements Filter {
 			"{\"code\": 403, \"twoFactorRequired\": true, "
 			+ "\"message\": \"Two factor authentication code required\"}";
 
+	private static final String ENROL_BODY =
+			"{\"code\": 403, \"twoFactorRequired\": true, \"enrolRequired\": true, "
+			+ "\"message\": \"Two factor authentication must be set up\"}";
+
 	@Override
 	public void doFilter(ServletRequest servletRequest, ServletResponse servletResponse, FilterChain chain)
 			throws IOException, ServletException {
 
 		HttpServletRequest request = (HttpServletRequest) servletRequest;
+		String ident = request.getRemoteUser();
 
-		if(request.getRemoteUser() != null
-				&& !isExempt(request.getMethod(), path(request))
-				&& TwoFactorSession.isRequired(request)) {
+		if(ident != null) {
+			// Start the grace period on the first request after two factor became required
+			TwoFactorSession.startGracePeriod(null, ident);
 
-			HttpServletResponse response = (HttpServletResponse) servletResponse;
-			response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-			response.setContentType("application/json");
-			response.setCharacterEncoding("UTF-8");
-			response.getWriter().write(BODY);
-			return;
+			if(!isExempt(request.getMethod(), path(request))) {
+				String body = null;
+				if(TwoFactorSession.isRequired(request)) {
+					body = BODY;
+				} else if(TwoFactorSession.isEnrolOverdue(null, ident)) {
+					body = ENROL_BODY;
+				}
+				if(body != null) {
+					HttpServletResponse response = (HttpServletResponse) servletResponse;
+					response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+					response.setContentType("application/json");
+					response.setCharacterEncoding("UTF-8");
+					response.getWriter().write(body);
+					return;
+				}
+			}
 		}
 
 		chain.doFilter(servletRequest, servletResponse);

@@ -95,6 +95,7 @@ public class OrganisationGetTool extends AbstractMcpTool {
 		data.put("organisation_id", o.id);
 		data.put("details", details);
 		data.put("allowed", allowed);
+		data.put("twoFactorRequired", o.two_factor_required);
 		data.put("lastChangedBy", o.changed_by);
 		data.put("lastChanged", o.changed_ts);
 
@@ -108,6 +109,7 @@ public class OrganisationGetTool extends AbstractMcpTool {
 		append(text, "notices go to", o.admin_email);
 		append(text, "locale", o.locale);
 		append(text, "time zone", o.timeZone);
+		append(text, "two factor required for administrative users", o.two_factor_required);
 
 		text.append("\nAllowed to:");
 		append(text, "receive submissions", o.can_submit);

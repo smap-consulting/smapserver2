@@ -96,6 +96,13 @@ public class TwoFactorManager {
 		} finally {
 			try {if(pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 		}
+
+		status.required = TwoFactorSession.isRequiredOf(sd, ident);
+		if(status.required && !status.enabled) {
+			Timestamp due = TwoFactorSession.getEnrolDue(sd, ident);
+			status.due = due == null ? null : due.toInstant().toString();
+			status.mustEnrol = TwoFactorSession.isEnrolOverdue(sd, ident);
+		}
 		return status;
 	}
 
@@ -147,7 +154,7 @@ public class TwoFactorManager {
 			throw new ApplicationException(localisation.getString("c_2fa_bad"));
 		}
 
-		String sql = "update users set totp_confirmed = true, totp_enrolled = now() where ident = ?";
+		String sql = "update users set totp_confirmed = true, totp_enrolled = now(), two_factor_due = null where ident = ?";
 		PreparedStatement pstmt = null;
 		try {
 			pstmt = sd.prepareStatement(sql);
@@ -184,6 +191,10 @@ public class TwoFactorManager {
 	public void remove(Connection sd, String ident, String code, int oId)
 			throws SQLException, ApplicationException {
 
+		if(TwoFactorSession.isRequiredOf(sd, ident)) {
+			throw new ApplicationException(localisation.getString("c_2fa_required_keep"));
+		}
+
 		if(!verifyCode(sd, ident, code, true)) {
 			throw new ApplicationException(localisation.getString("c_2fa_bad"));
 		}
@@ -209,8 +220,9 @@ public class TwoFactorManager {
 
 	private void clear(Connection sd, String ident) throws SQLException {
 
+		// Clearing the due date gives a user who is required to use two factor a new grace period
 		String sql = "update users set totp_secret = null, totp_confirmed = false, "
-				+ "totp_enrolled = null, totp_last_counter = null where ident = ?";
+				+ "totp_enrolled = null, totp_last_counter = null, two_factor_due = null where ident = ?";
 		PreparedStatement pstmt = null;
 		try {
 			pstmt = sd.prepareStatement(sql);
@@ -220,6 +232,35 @@ public class TwoFactorManager {
 			try {if(pstmt != null) {pstmt.close();}} catch (SQLException e) {}
 		}
 		TwoFactorSession.invalidateEnabledCache();
+	}
+
+	/*
+	 * An administrator setting the date by which a user must set up two factor, as days from now.
+	 * 0 requires it at once.
+	 */
+	public void setDue(Connection sd, String adminIdent, String ident, int days, int oId)
+			throws SQLException, ApplicationException {
+
+		if(days < 0 || days > ServerManager.TWO_FACTOR_MAX_GRACE_DAYS) {
+			throw new ApplicationException(localisation.getString("c_2fa_grace_range"));
+		}
+		if(!TwoFactorSession.isEnrolRequired(sd, ident)) {
+			throw new ApplicationException(localisation.getString("c_2fa_not_due"));
+		}
+
+		String sql = "update users set two_factor_due = now() + make_interval(days => ?) where ident = ?";
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setInt(1, days);
+			pstmt.setString(2, ident);
+			pstmt.executeUpdate();
+		}
+		TwoFactorSession.invalidateEnabledCache();
+
+		String msg = localisation.getString("c_2fa_log_due");
+		msg = msg.replace("%s1", ident);
+		msg = msg.replace("%s2", String.valueOf(days));
+		msg = msg.replace("%s3", adminIdent);
+		lm.writeLogOrganisation(sd, oId, adminIdent, LogManager.TWO_FACTOR, msg, 0);
 	}
 
 	/*

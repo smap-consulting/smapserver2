@@ -14,6 +14,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.apache.commons.io.FileUtils;
+import org.smap.sdal.Utilities.TwoFactorSession;
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.model.AuditErasure;
@@ -158,6 +159,36 @@ public class ServerManager {
 		}
 	}
 
+	public static final int TWO_FACTOR_MAX_GRACE_DAYS = 90;
+
+	/*
+	 * Whether administrative users must set up two factor authentication, and how many days they have.
+	 * Set in the console by the server owner only.  Returns true if the requirement was turned on or off.
+	 */
+	public boolean updateTwoFactorSettings(Connection sd, ServerData data, String userIdent) throws SQLException {
+
+		boolean before = false;
+		try (PreparedStatement pstmt = sd.prepareStatement("select coalesce(two_factor_required, false) from server")) {
+			ResultSet rs = pstmt.executeQuery();
+			if(rs.next()) {
+				before = rs.getBoolean(1);
+			}
+		}
+
+		String sql = "update server set "
+				+ "two_factor_required = ?, "
+				+ "two_factor_grace_days = ?";
+
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setBoolean(1, data.two_factor_required);
+			pstmt.setInt(2, data.two_factor_grace_days);
+			log.info("Update two factor settings by " + userIdent + ": " + pstmt.toString());
+			pstmt.executeUpdate();
+		}
+		TwoFactorSession.clearStaleDueDates(sd);
+		return before != data.two_factor_required;
+	}
+
 	/*
 	 * True unless erasing data has been turned off for the server
 	 */
@@ -229,7 +260,9 @@ public class ServerManager {
 				+ "mcp_max_rows,"
 				+ "mcp_token_ttl,"
 				+ "mcp_allow_access,"
-				+ "self_registration "
+				+ "self_registration,"
+				+ "coalesce(two_factor_required, false) as two_factor_required,"
+				+ "coalesce(two_factor_grace_days, 14) as two_factor_grace_days "
 				+ "from server;";
 		PreparedStatement pstmt = null;
 		ServerData data = new ServerData();
@@ -287,6 +320,8 @@ public class ServerManager {
 				data.mcp_token_ttl = rs.getInt("mcp_token_ttl");
 				data.mcp_allow_access = rs.getBoolean("mcp_allow_access");
 				data.self_registration = rs.getBoolean("self_registration");
+				data.two_factor_required = rs.getBoolean("two_factor_required");
+				data.two_factor_grace_days = rs.getInt("two_factor_grace_days");
 			}
 
 		}  catch (Exception e) {

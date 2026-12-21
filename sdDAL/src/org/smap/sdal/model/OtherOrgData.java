@@ -14,5 +14,6 @@ public class OtherOrgData {
 	public Boolean send_optin;
 	public Boolean enable_redact;
 	public Boolean notification_webform;
+	public Boolean two_factor_required;		// Security setting, like password_strength
 
 }

@@ -78,6 +78,8 @@ public class User {
 	public boolean passwordExpired;
 	public boolean twoFactorEnabled;	// Read only - two factor is changed through its own service, never by saving a user
 	public boolean twoFactorRequired;	// Set on the logged in user when a code is needed before the console can be used
+	public boolean twoFactorEnrolRequired;	// Two factor must be set up, required by the server or organisation
+	public String twoFactorDue;			// When it must be set up by, UTC ISO 8601, null if not required
 	public String hidden_modules;		// Modules hidden from the user's Modules menu, comma separated (see SmapModules)
 	public String start_module;			// The module the user starts in after logging on, null for the default
 	public String landing_module;		// Read only - the module the user starts in, worked out from the above and their groups

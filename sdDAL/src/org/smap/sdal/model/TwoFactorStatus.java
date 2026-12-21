@@ -30,6 +30,9 @@ public class TwoFactorStatus {
 	public boolean enabled;			// Enrolment is complete and codes are required
 	public boolean pending;			// A secret exists but no code has confirmed it yet
 	public String enrolled;			// When enrolment was confirmed
+	public boolean required;		// The server or organisation requires this user to use two factor
+	public String due;				// When it must be set up by, UTC ISO 8601, if required and not set up
+	public boolean mustEnrol;		// The due date has passed, nothing else works until it is set up
 
 	public String secret;			// base32, for manual entry
 	public String otpauthUrl;

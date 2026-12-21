@@ -270,6 +270,45 @@ public class TwoFactor extends Application {
 		}
 	}
 
+	/*
+	 * An administrator setting the number of days, from now, that a user has to set up two factor
+	 * when it is required of them.  0 requires it at once.
+	 */
+	@POST
+	@Path("/user/{ident}/due")
+	@Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+	@Produces("application/json")
+	public Response setDue(@Context HttpServletRequest request, @PathParam("ident") String ident,
+			@FormParam("days") int days) {
+
+		rejectNonAjax(request);
+
+		String connectionString = "surveyKPI-TwoFactor-due";
+		Connection sd = SDDataSource.getConnection(connectionString);
+
+		// Authorisation - the administrator, and only over users in their own organisation
+		aAdmin.isAuthorised(sd, request, request.getRemoteUser());
+		aAdmin.isValidUserIdent(sd, request.getRemoteUser(), ident);
+		// End Authorisation
+
+		try {
+			String adminIdent = request.getRemoteUser();
+			TwoFactorManager tfm = new TwoFactorManager(getLocalisation(sd, request));
+			tfm.setDue(sd, adminIdent, ident, days,
+					GeneralUtilityMethods.getOrganisationId(sd, request, adminIdent));
+
+			return Response.ok("{}").build();
+
+		} catch (ApplicationException e) {
+			return Response.status(Response.Status.BAD_REQUEST).entity(e.getMessage()).build();
+		} catch (Exception e) {
+			log.log(Level.SEVERE, e.getMessage(), e);
+			return Response.serverError().entity(e.getMessage()).build();
+		} finally {
+			SDDataSource.closeConnection(connectionString, sd);
+		}
+	}
+
 	private ResourceBundle getLocalisation(Connection sd, HttpServletRequest request) throws Exception {
 		Locale locale = new Locale(
 				GeneralUtilityMethods.getUserLanguage(sd, request, request.getRemoteUser()));

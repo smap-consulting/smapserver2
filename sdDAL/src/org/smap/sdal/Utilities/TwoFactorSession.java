@@ -28,8 +28,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Base64;
+import java.sql.Timestamp;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -84,6 +87,57 @@ public class TwoFactorSession {
 	private static volatile long enabledLoaded = 0;
 	private static final long ENABLED_RELOAD_INTERVAL_MS = 60000;
 	private static final Object enabledLock = new Object();
+
+	/*
+	 * Users who are required to set up two factor and have not done so, with the date they must
+	 * do it by (null until their first logon after the requirement applies).  Cached and reloaded
+	 * like the enabled set, so the filter costs no query per request.
+	 *
+	 * Required means: the server or the user's organisation requires it, and the user is in one
+	 * of the administrative groups below.  Temporary users are never required.
+	 */
+	private static volatile Map<String, Timestamp> mustEnrol = null;
+	private static volatile long mustEnrolLoaded = 0;
+	private static final Object mustEnrolLock = new Object();
+
+	// server owner, admin, analyst, org admin, security, enterprise admin
+	private static final String REQUIRED_GROUPS = "9, 1, 2, 4, 6, 8";
+
+	// Users u, in organisation o, who are required to use two factor
+	private static final String REQUIRED_WHERE = "not coalesce(u.temporary, false) "
+			+ "and (coalesce(o.two_factor_required, false) "
+			+ "or exists (select 1 from server where coalesce(two_factor_required, false))) "
+			+ "and exists (select 1 from user_group ug where ug.u_id = u.id "
+			+ "and ug.g_id in (" + REQUIRED_GROUPS + "))";
+
+	/*
+	 * Clear the due dates of users who are no longer required to use two factor, after a setting has
+	 * been turned off.  Otherwise an old date, long passed, would lock them out at once if it were turned
+	 * on again, rather than giving them a new grace period.
+	 */
+	public static void clearStaleDueDates(Connection sd) throws SQLException {
+		String sql = "update users u set two_factor_due = null "
+				+ "from organisation o "
+				+ "where o.id = u.o_id and u.two_factor_due is not null "
+				+ "and not (" + REQUIRED_WHERE + ")";
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.executeUpdate();
+		}
+		invalidateEnabledCache();
+	}
+
+	/*
+	 * True if the server or the user's organisation requires the user to use two factor, whether or
+	 * not they have set it up.  Read from the database, for the occasional calls that need it.
+	 */
+	public static boolean isRequiredOf(Connection sd, String ident) throws SQLException {
+		String sql = "select 1 from users u join organisation o on o.id = u.o_id "
+				+ "where u.ident = ? and " + REQUIRED_WHERE;
+		try (PreparedStatement pstmt = sd.prepareStatement(sql)) {
+			pstmt.setString(1, ident);
+			return pstmt.executeQuery().next();
+		}
+	}
 
 	private TwoFactorSession() {
 	}
@@ -145,6 +199,118 @@ public class TwoFactorSession {
 	 */
 	public static void invalidateEnabledCache() {
 		enabledLoaded = 0;
+		mustEnrolLoaded = 0;
+	}
+
+	/*
+	 * True if the user is required to set up two factor and has not yet done so
+	 */
+	public static boolean isEnrolRequired(Connection sd, String ident) {
+		return ident != null && getMustEnrol(sd).containsKey(ident);
+	}
+
+	/*
+	 * The date the user must set up two factor by, null if it is not required or the date is not yet set
+	 */
+	public static Timestamp getEnrolDue(Connection sd, String ident) {
+		return ident == null ? null : getMustEnrol(sd).get(ident);
+	}
+
+	/*
+	 * True if the user is required to set up two factor and the date to do it by has passed.
+	 * Nothing in the console but enrolment works for them until they have.
+	 */
+	public static boolean isEnrolOverdue(Connection sd, String ident) {
+		Timestamp due = getEnrolDue(sd, ident);
+		return due != null && due.getTime() <= System.currentTimeMillis();
+	}
+
+	/*
+	 * Start the user's grace period if two factor is required of them and it has not been started.
+	 * Called on each request from the filter, and by the call every console page makes on load,
+	 * so the grace period starts at the user's first logon after the requirement applies - from the
+	 * setting being turned on or from being given an administrative group.  Costs a write once per user.
+	 */
+	public static void startGracePeriod(Connection sd, String ident) {
+		if(ident == null) {
+			return;
+		}
+		Map<String, Timestamp> m = getMustEnrol(sd);
+		if(!m.containsKey(ident) || m.get(ident) != null) {
+			return;
+		}
+
+		Connection conn = sd;
+		boolean owned = false;
+		if(conn == null) {
+			conn = SDDataSource.getConnection(CONNECTION_NAME);
+			owned = true;
+		}
+		String sql = "update users set two_factor_due = now() + make_interval(days => "
+				+ "(select coalesce(max(two_factor_grace_days), 14) from server)) "
+				+ "where ident = ? and two_factor_due is null";
+		try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
+			pstmt.setString(1, ident);
+			pstmt.executeUpdate();
+			invalidateEnabledCache();
+		} catch (SQLException e) {
+			log.log(Level.SEVERE, "Error setting two factor due date", e);
+		} finally {
+			if(owned) {
+				SDDataSource.closeConnection(CONNECTION_NAME, conn);
+			}
+		}
+	}
+
+	private static Map<String, Timestamp> getMustEnrol(Connection sd) {
+		Map<String, Timestamp> m = mustEnrol;
+		if(m == null || (System.currentTimeMillis() - mustEnrolLoaded) > ENABLED_RELOAD_INTERVAL_MS) {
+			m = loadMustEnrol(sd, System.currentTimeMillis());
+		}
+		return m;
+	}
+
+	private static Map<String, Timestamp> loadMustEnrol(Connection sd, long now) {
+
+		synchronized(mustEnrolLock) {
+			if(mustEnrol != null && (now - mustEnrolLoaded) <= ENABLED_RELOAD_INTERVAL_MS) {
+				return mustEnrol;
+			}
+
+			Connection conn = sd;
+			boolean owned = false;
+			if(conn == null) {
+				conn = SDDataSource.getConnection(CONNECTION_NAME);
+				owned = true;
+			}
+
+			Map<String, Timestamp> m = new HashMap<>();
+			String sql = "select u.ident, u.two_factor_due "
+					+ "from users u "
+					+ "join organisation o on o.id = u.o_id "
+					+ "where " + REQUIRED_WHERE
+					+ " and not (coalesce(u.totp_confirmed, false) and u.totp_secret is not null)";
+			try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
+				ResultSet rs = pstmt.executeQuery();
+				while(rs.next()) {
+					m.put(rs.getString(1), rs.getTimestamp(2));
+				}
+				mustEnrol = Collections.unmodifiableMap(m);
+				mustEnrolLoaded = System.currentTimeMillis();
+			} catch (SQLException e) {
+				log.log(Level.SEVERE, "Error loading users required to set up two factor", e);
+				// Keep the last good set.  If there has never been one, require nothing rather than
+				// refuse everyone - users who have set up two factor are still checked
+				if(mustEnrol == null) {
+					return Collections.emptyMap();
+				}
+			} finally {
+				if(owned) {
+					SDDataSource.closeConnection(CONNECTION_NAME, conn);
+				}
+			}
+			return mustEnrol;
+		}
 	}
 
 	private static Set<String> loadEnabled(Connection sd, long now) {

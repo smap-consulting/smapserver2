@@ -169,7 +169,9 @@ create TABLE server (
 	sharepoint_password text,					-- NTLM password
 	sharepoint_domain text,						-- NTLM Windows domain
 	record_user_backfilled boolean default false,	-- One off backfill of record_user owner rows from _assigned has completed
-	two_factor_key text							-- Signs the two factor step up cookie, generated on first use
+	two_factor_key text,						-- Signs the two factor step up cookie, generated on first use
+	two_factor_required boolean default false,	-- Administrative users must set up two factor authentication
+	two_factor_grace_days integer default 14	-- Days they have to set it up, from their first logon after it applies
 	);
 ALTER TABLE server OWNER TO ws;
 -- The single server settings record, with the defaults, so these apply before the settings are first saved
@@ -269,6 +271,7 @@ create TABLE organisation (
 	css text,
 	owner integer default 0,				-- User that owns this organisation
 	password_strength decimal default 0.0,
+	two_factor_required boolean default false,	-- Administrative users must set up two factor authentication
 	map_source text,							-- default map source for static maps
 	password_expiry integer default 0,			-- password expiry in months
 	changed_ts TIMESTAMP WITH TIME ZONE
@@ -416,6 +419,7 @@ CREATE TABLE users (
 	totp_confirmed boolean default false,	-- Two factor is only active once a code has been verified
 	totp_enrolled timestamp with time zone,
 	totp_last_counter bigint,		-- Last accepted time step, stops a code being replayed
+	two_factor_due timestamp with time zone,	-- When two factor must be set up by, if it is required
 	hidden_modules text,			-- Modules hidden from the user's Modules menu, comma separated
 	start_module text,				-- The module the user starts in after logging on, null for the default
 	one_time_password varchar(36),	-- For password reset

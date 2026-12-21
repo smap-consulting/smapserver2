@@ -16,6 +16,7 @@ import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.HtmlSanitise;
+import org.smap.sdal.Utilities.TwoFactorSession;
 import org.smap.sdal.Utilities.MediaInfo;
 import org.smap.sdal.Utilities.UtilityMethodsEmail;
 import org.smap.sdal.model.AppearanceOptions;
@@ -590,8 +591,11 @@ public class OrganisationManager {
 			Connection sd, 
 			int oId,
 			OtherOrgData otherData,
-			boolean setPasswordStrength,
+			boolean isSecurityManager,
 			String userIdent) throws SQLException, ApplicationException {
+
+		// Password strength and required two factor are security settings
+		boolean setPasswordStrength = isSecurityManager;
 		
 		// A setting the client did not send keeps its current value
 		Organisation current = GeneralUtilityMethods.getOrganisation(sd, oId);
@@ -606,6 +610,8 @@ public class OrganisationManager {
 		if(otherData.enable_redact == null) otherData.enable_redact = current.enable_redact;
 		if(otherData.notification_webform == null) otherData.notification_webform = current.notification_webform;
 		if(otherData.password_strength == null) setPasswordStrength = false;
+		if(!isSecurityManager || otherData.two_factor_required == null) otherData.two_factor_required = current.two_factor_required;
+		boolean twoFactorChanged = otherData.two_factor_required != current.two_factor_required;
 
 		String sql = "update organisation set "
 				+ "locale = ?, "
@@ -616,6 +622,7 @@ public class OrganisationManager {
 				+ "enable_redact = ?, "
 				+ "notification_webform = ?, "
 				+ (setPasswordStrength ? "password_strength = ?, " : "")
+				+ "two_factor_required = ?, "
 				+ "changed_by = ?, "
 				+ "changed_ts = now() "
 				+ "where id = ?";
@@ -634,12 +641,19 @@ public class OrganisationManager {
 			if(setPasswordStrength) {
 				pstmt.setInt(idx++, otherData.password_strength);
 			}
+			pstmt.setBoolean(idx++, otherData.two_factor_required);
 			pstmt.setString(idx++, userIdent);
 			pstmt.setInt(idx++, oId);
 			log.fine("Update other organisation data: " + pstmt.toString());
 			pstmt.executeUpdate();
 		} finally {
 			if(pstmt != null) {try{pstmt.close();}catch(Exception e) {}}
+		}
+
+		if(twoFactorChanged) {
+			TwoFactorSession.clearStaleDueDates(sd);
+			lm.writeLogOrganisation(sd, oId, userIdent, LogManager.TWO_FACTOR,
+					localisation.getString(otherData.two_factor_required ? "c_2fa_log_org_on" : "c_2fa_log_org_off"), 0);
 		}
 	}
 

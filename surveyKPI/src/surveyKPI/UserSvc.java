@@ -108,6 +108,12 @@ public class UserSvc extends Application {
 				// that a code is needed
 				user.twoFactorRequired = TwoFactorSession.isRequired(sd, request);
 
+				// Two factor required by the server or organisation and not set up yet
+				TwoFactorSession.startGracePeriod(sd, user.ident);
+				user.twoFactorEnrolRequired = TwoFactorSession.isEnrolRequired(sd, user.ident);
+				Timestamp due = TwoFactorSession.getEnrolDue(sd, user.ident);
+				user.twoFactorDue = due == null ? null : due.toInstant().toString();
+
 				Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 				String resp = gson.toJson(user);
 				response = Response.ok(resp).build();

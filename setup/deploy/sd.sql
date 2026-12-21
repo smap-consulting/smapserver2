@@ -1453,3 +1453,10 @@ ALTER TABLE report_upload OWNER TO ws;
 
 alter table upload_event add column if not exists report_upload_id integer;	-- Report file this record came from
 alter table server add column if not exists keep_report_days integer default 365;	-- Days report files are kept, 0 for ever
+
+-- Required two factor authentication for administrative users.  The due date is set at the user's
+-- first logon after it applies, and cleared when they set it up.
+alter table server add column if not exists two_factor_required boolean default false;
+alter table server add column if not exists two_factor_grace_days integer default 14;
+alter table organisation add column if not exists two_factor_required boolean default false;
+alter table users add column if not exists two_factor_due timestamp with time zone;

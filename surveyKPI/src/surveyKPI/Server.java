@@ -37,6 +37,7 @@ import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
 import org.smap.sdal.Utilities.SDDataSource;
 import org.smap.sdal.managers.CssManager;
+import org.smap.sdal.managers.LogManager;
 import org.smap.sdal.managers.ServerManager;
 import org.smap.sdal.managers.SharePointManager;
 import org.smap.sdal.model.ServerData;
@@ -226,6 +227,9 @@ public class Server extends Application {
 			if(data.keep_audit_years < 1 || data.keep_audit_years > 100) {
 				throw new Exception(localisation.getString("audit_years"));
 			}
+			if(data.two_factor_grace_days < 0 || data.two_factor_grace_days > ServerManager.TWO_FACTOR_MAX_GRACE_DAYS) {
+				throw new Exception(localisation.getString("c_2fa_grace_range"));
+			}
 			String logKeep = data.checkLogRetention();
 			if(logKeep != null) {
 				throw new Exception(localisation.getString(logKeep));
@@ -320,6 +324,12 @@ public class Server extends Application {
 			
 			new ServerManager().updateLogRetention(sd, data, request.getRemoteUser());
 			new ServerManager().updateEraseSettings(sd, data, request.getRemoteUser());
+			if(new ServerManager().updateTwoFactorSettings(sd, data, request.getRemoteUser())) {
+				new LogManager().writeLogOrganisation(sd,
+						GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser()),
+						request.getRemoteUser(), LogManager.TWO_FACTOR,
+						localisation.getString(data.two_factor_required ? "c_2fa_log_srv_on" : "c_2fa_log_srv_off"), 0);
+			}
 
 			// Set the css custom styling file
 			cm.setCurrentCssFile(data.css, 0);

@@ -46,6 +46,7 @@ public class Organisation {
 	public boolean can_sms = false;
 	public boolean send_optin = true;
 	public boolean enable_redact = false;
+	public boolean two_factor_required = false;	// Administrative users must set up two factor, changed by a security manager only
 	public String changed_by;
 	public String changed_ts;
 	public String admin_email;

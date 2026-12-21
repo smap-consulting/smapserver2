@@ -1,0 +1,8 @@
+{
+  "name": "two-factor-required",
+  "group": "api",
+  "kind": "api",
+  "description": "Required two factor authentication (27.01): organisation setting changed by a security manager only, analyst given the grace period at first logon and refused once due except for enrolment, enrolment with a TOTP code, the code still asked for without the step up cookie, two factor cannot be turned off while required, enumerators not required, due date range checked, turning the setting off clears it.  The administrator in ~/.netrc must be a server owner, organisation administrator and security manager, and the server setting must be off.  Keeps the organisation 'Two factor test'; the four users it makes each run are deleted.",
+  "harness": "two-factor-required.py",
+  "config": {}
+}

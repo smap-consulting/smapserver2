@@ -50,6 +50,8 @@ public class ServerData {
 	public int mcp_token_ttl;
 	public boolean mcp_allow_access;
 	public boolean self_registration;
+	public boolean two_factor_required;		// Administrative users must set up two factor authentication
+	public int two_factor_grace_days = 14;	// Days they have to set it up, from their first logon after it applies
 	private int api_max_records;
 
 	public void setMaxRecords(int v) {

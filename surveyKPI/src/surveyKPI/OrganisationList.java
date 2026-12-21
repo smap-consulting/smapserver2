@@ -499,14 +499,16 @@ public class OrganisationList extends Application {
 				throw new ApplicationException("No settings sent");
 			}
 			/*
-			 * A security manager who is not an administrator can only set the password strength,
+			 * A security manager who is not an administrator can only set the security settings,
 			 * everything else is left as it is
 			 */
 			if(!GeneralUtilityMethods.hasSecurityGroup(sd, request.getRemoteUser(), Authorise.ADMIN_ID)
 					&& !GeneralUtilityMethods.hasSecurityGroup(sd, request.getRemoteUser(), Authorise.ORG_ID)) {
 				Integer strength = otherData.password_strength;
+				Boolean twoFactor = otherData.two_factor_required;
 				otherData = new OtherOrgData();
 				otherData.password_strength = strength;
+				otherData.two_factor_required = twoFactor;
 			}
 			
 			if(otherData.timeZone != null && !otherData.timeZone.equals("UTC")
@@ -514,7 +516,7 @@ public class OrganisationList extends Application {
 				throw new ApplicationException("Invalid Timezone: " + otherData.timeZone);
 			}
 			
-			// Password strength is a security setting
+			// Password strength and required two factor are security settings
 			boolean setPasswordStrength = GeneralUtilityMethods.hasSecurityGroup(sd, request.getRemoteUser(), Authorise.SECURITY_ID);
 			
 			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());		
@@ -910,7 +912,8 @@ public class OrganisationList extends Application {
 		// End Authorisation
 		
 		String sql = "select password_strength, locale, timezone, map_source, "
-				+ "can_edit, send_optin, enable_redact, notification_webform "
+				+ "can_edit, send_optin, enable_redact, notification_webform, "
+				+ "coalesce(two_factor_required, false) as two_factor_required "
 				+ "from organisation "
 				+ "where "
 				+ "id = (select o_id from users where ident = ?)";	
@@ -936,6 +939,7 @@ public class OrganisationList extends Application {
 				data.send_optin = rs.getBoolean("send_optin");
 				data.enable_redact = rs.getBoolean("enable_redact");
 				data.notification_webform = rs.getBoolean("notification_webform");
+				data.two_factor_required = rs.getBoolean("two_factor_required");
 				
 				response = Response.ok(gson.toJson(data)).build();
 			} else {

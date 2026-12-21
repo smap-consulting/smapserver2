@@ -19,6 +19,7 @@ import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import jakarta.ws.rs.core.Response;
 
+import org.smap.sdal.Utilities.TwoFactorSession;
 import org.smap.sdal.Utilities.ApplicationException;
 import org.smap.sdal.Utilities.Authorise;
 import org.smap.sdal.Utilities.GeneralUtilityMethods;
@@ -2050,6 +2051,9 @@ public class UserManager {
 				// which would otherwise serve whatever was true when they left the organisation.
 				if(user != null) {
 					user.twoFactorEnabled = rs.getBoolean("two_factor");
+					user.twoFactorEnrolRequired = TwoFactorSession.isEnrolRequired(sd, user.ident);
+					java.sql.Timestamp due = TwoFactorSession.getEnrolDue(sd, user.ident);
+					user.twoFactorDue = due == null ? null : due.toInstant().toString();
 				}
 
 				// Always get Organisation list from the current settings
