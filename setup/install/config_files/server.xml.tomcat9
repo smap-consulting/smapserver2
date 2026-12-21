@@ -180,12 +180,8 @@
         <Valve className="org.apache.catalina.authenticator.SingleSignOn" />
         -->
 
-        <!-- Access log processes all example.
-             Documentation at: /docs/config/valve.html
-             Note: The pattern used is equivalent to using pattern="common" -->
-        <Valve className="org.apache.catalina.valves.AccessLogValve" directory="logs"
-               prefix="localhost_access_log" suffix=".txt"
-               pattern="%h %l %u %t &quot;%r&quot; %s %b" />
+        <!-- No Tomcat access log: Apache logs every request, with more detail, and rotates its log.
+             Tomcat's had no retention, so it grew by a file a day for as long as the server ran. -->
         
         <!-- smap -->      
         <Valve className="org.apache.catalina.valves.ErrorReportValve"
