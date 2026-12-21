@@ -1623,6 +1623,34 @@ public class OrganisationList extends Application {
 			aAdminOrg.isOrganisationInEnterprise(sd, request.getRemoteUser(), orgId);
 			aAdminOrg.canUserUpdateOrganisation(sd, request.getRemoteUser(), orgId);
 		}
+
+		// Only users and projects in the caller's own organisation can be moved
+		ArrayList<User> uArray = null;
+		ArrayList<Project> pArray = null;
+		try {
+			uArray = users == null ? null : new Gson().fromJson(users, new TypeToken<ArrayList<User>>(){}.getType());
+			pArray = projects == null ? null : new Gson().fromJson(projects, new TypeToken<ArrayList<Project>>(){}.getType());
+			int callerOrgId = GeneralUtilityMethods.getOrganisationId(sd, request.getRemoteUser());
+			if(uArray != null) {
+				for(User u : uArray) {
+					aAdminOrg.isValidUser(sd, request.getRemoteUser(), u.id);
+				}
+			}
+			if(pArray != null) {
+				for(Project p : pArray) {
+					if(GeneralUtilityMethods.getOrganisationIdForProject(sd, p.id) != callerOrgId) {
+						log.info("Move refused, project " + p.id + " is not in the organisation of " + request.getRemoteUser());
+						throw new AuthorisationException();
+					}
+				}
+			}
+		} catch (AuthorisationException e) {
+			SDDataSource.closeConnection(connectionString, sd);
+			throw e;
+		} catch (Exception e) {
+			SDDataSource.closeConnection(connectionString, sd);
+			return Response.status(Status.BAD_REQUEST).build();
+		}
 		// End Authorisation
 			
 		PreparedStatement pstmtProj = null;
@@ -1656,9 +1684,6 @@ public class OrganisationList extends Application {
 			 */
 			if(projects != null) {
 				
-				Type type = new TypeToken<ArrayList<Project>>(){}.getType();		
-				ArrayList<Project> pArray = new Gson().fromJson(projects, type);
-				
 				if(pArray != null) {
 					for(int i = 0; i < pArray.size(); i++) {
 						pstmtProj.setInt(1, orgId);
@@ -1684,9 +1709,6 @@ public class OrganisationList extends Application {
 			 * Move Users
 			 */
 			if(users != null) {
-				
-				Type type = new TypeToken<ArrayList<User>>(){}.getType();		
-				ArrayList<User> uArray = new Gson().fromJson(users, type);
 				
 				if(uArray != null) {
 					for(int i = 0; i < uArray.size(); i++) {
