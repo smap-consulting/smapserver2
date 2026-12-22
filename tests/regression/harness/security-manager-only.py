@@ -115,7 +115,8 @@ try:
 	code, body = s.call('DELETE', path)
 	line(code != 403, 'security manager can clear two factor', 'HTTP %d %s' % (code, body[:100]))
 	code, body = s.call('POST', path + '/due', data={'days': 3})
-	line(code == 400, 'security manager reaches the due date check (not required, so refused)', 'HTTP %d %s' % (code, body[:100]))
+	# 200 if two factor is required in the organisation, 400 if not
+	line(code in (200, 400), 'security manager can set the two factor due date', 'HTTP %d %s' % (code, body[:100]))
 
 	# 5. Redactions
 	redactBefore = bool(other(s).get('enable_redact'))
