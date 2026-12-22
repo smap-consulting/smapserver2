@@ -58,7 +58,7 @@ public class RetentionSetTool extends AbstractMcpTool {
 
 	@Override
 	public List<String> getRequiredGroups() {
-		return groups(Authorise.ADMIN);
+		return groups(Authorise.SECURITY);
 	}
 
 	@Override

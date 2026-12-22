@@ -506,9 +506,11 @@ public class OrganisationList extends Application {
 					&& !GeneralUtilityMethods.hasSecurityGroup(sd, request.getRemoteUser(), Authorise.ORG_ID)) {
 				Integer strength = otherData.password_strength;
 				Boolean twoFactor = otherData.two_factor_required;
+				Boolean redact = otherData.enable_redact;
 				otherData = new OtherOrgData();
 				otherData.password_strength = strength;
 				otherData.two_factor_required = twoFactor;
+				otherData.enable_redact = redact;
 			}
 			
 			if(otherData.timeZone != null && !otherData.timeZone.equals("UTC")
@@ -516,7 +518,7 @@ public class OrganisationList extends Application {
 				throw new ApplicationException("Invalid Timezone: " + otherData.timeZone);
 			}
 			
-			// Password strength and required two factor are security settings
+			// Password strength, required two factor and redactions are security settings
 			boolean setPasswordStrength = GeneralUtilityMethods.hasSecurityGroup(sd, request.getRemoteUser(), Authorise.SECURITY_ID);
 			
 			int oId = GeneralUtilityMethods.getOrganisationId(sd, request, request.getRemoteUser());		

@@ -69,7 +69,7 @@ public class LegalHolds extends Application {
 	private static Logger log = Logger.getLogger(LegalHolds.class.getName());
 
 	Authorise aSecurity = new Authorise(null, Authorise.SECURITY);
-	Authorise aList = new Authorise(new ArrayList<>(Arrays.asList(Authorise.SECURITY, Authorise.ORG)), null);
+	Authorise aList = new Authorise(null, Authorise.SECURITY);
 	Authorise aStatus = new Authorise(new ArrayList<>(Arrays.asList(Authorise.ANALYST, Authorise.ADMIN, Authorise.MANAGE,
 			Authorise.VIEW_DATA, Authorise.SECURITY)), null);
 	Gson gson = new GsonBuilder().disableHtmlEscaping().create();

@@ -19,7 +19,7 @@ if (CONFIG.part === 'setup') {
 	if (s) {
 		result.state = { s };
 		const r = await fetch('/surveyKPI/legalhold?sId=' + s.id + '&tz=UTC', { headers: H, cache: 'no-store' });
-		check('user can list holds', r.ok, r.status === 403 ? 'needs the security manager or organisation administrator group' : String(r.status));
+		check('user can list holds', r.ok, r.status === 403 ? 'needs the security manager group' : String(r.status));
 		if (r.ok) {
 			for (const h of await r.json()) {
 				await post('/surveyKPI/legalhold/' + h.id + '/release', { reason: 'left by an earlier run' });

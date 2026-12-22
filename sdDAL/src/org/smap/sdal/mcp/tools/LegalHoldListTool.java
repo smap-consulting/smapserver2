@@ -43,7 +43,7 @@ public class LegalHoldListTool extends AbstractMcpTool {
 
 	@Override
 	public List<String> getRequiredGroups() {
-		return groups(Authorise.SECURITY, Authorise.ORG);
+		return groups(Authorise.SECURITY);
 	}
 
 	@Override

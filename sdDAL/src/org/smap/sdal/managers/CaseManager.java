@@ -373,7 +373,7 @@ public class CaseManager {
 		}
 
 		/*
-		 * Retention disposes of cases, so changing it is for administrators
+		 * Retention disposes of cases, so changing it is for security managers
 		 */
 		{
 			CMS existing = getCaseManagementSettings(sd, group_survey_ident);
@@ -381,7 +381,7 @@ public class CaseManager {
 			String actionBefore = existing != null && existing.settings != null ? existing.settings.getRetentionAction()
 					: new CaseManagementSettings().getRetentionAction();
 			if((monthsBefore != settings.getRetentionMonths() || !actionBefore.equals(settings.getRetentionAction()))
-					&& !GeneralUtilityMethods.hasSecurityGroup(sd, user, Authorise.ADMIN_ID)) {
+					&& !GeneralUtilityMethods.hasSecurityGroup(sd, user, Authorise.SECURITY_ID)) {
 				throw new ApplicationException(localisation.getString("rt_admin"));
 			}
 		}

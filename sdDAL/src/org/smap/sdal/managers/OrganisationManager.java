@@ -594,7 +594,7 @@ public class OrganisationManager {
 			boolean isSecurityManager,
 			String userIdent) throws SQLException, ApplicationException {
 
-		// Password strength and required two factor are security settings
+		// Password strength, required two factor and redactions are security settings
 		boolean setPasswordStrength = isSecurityManager;
 		
 		// A setting the client did not send keeps its current value
@@ -607,7 +607,7 @@ public class OrganisationManager {
 		if(otherData.map_source == null) otherData.map_source = current.map_source;
 		if(otherData.can_edit == null) otherData.can_edit = current.can_edit;
 		if(otherData.send_optin == null) otherData.send_optin = current.send_optin;
-		if(otherData.enable_redact == null) otherData.enable_redact = current.enable_redact;
+		if(!isSecurityManager || otherData.enable_redact == null) otherData.enable_redact = current.enable_redact;
 		if(otherData.notification_webform == null) otherData.notification_webform = current.notification_webform;
 		if(otherData.password_strength == null) setPasswordStrength = false;
 		if(!isSecurityManager || otherData.two_factor_required == null) otherData.two_factor_required = current.two_factor_required;

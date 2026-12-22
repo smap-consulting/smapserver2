@@ -26,7 +26,7 @@ import org.smap.sdal.model.TwoFactorStatus;
  * already meant passing the second factor.  Here it would not be: a token is a bearer credential,
  * and an MCP client that can clear the second factor on the account it is acting as has removed the
  * protection that the token being stolen was supposed to run into.  Somebody who has genuinely lost
- * their own phone is reset by another administrator, or in the console.
+ * their own phone is reset by another security manager, or in the console.
  *
  * And it asks first.  Everything else that needs approval here is about data; this is about
  * authentication, where the person who should be agreeing is a person, not a client with a token.
@@ -71,7 +71,7 @@ public class TwoFactorResetTool extends AbstractMcpTool {
 
 	@Override
 	public List<String> getRequiredGroups() {
-		return groups(Authorise.ADMIN, Authorise.ORG, Authorise.OWNER);
+		return groups(Authorise.SECURITY);
 	}
 
 	@Override
@@ -96,7 +96,7 @@ public class TwoFactorResetTool extends AbstractMcpTool {
 
 		if(username.equalsIgnoreCase(ctx.user)) {
 			return new MCPToolResult("This will not reset your own two factor authentication. Ask "
-					+ "another administrator, or do it in the console, where you have already "
+					+ "another security manager, or do it in the console, where you have already "
 					+ "passed the second factor to get there.", true);
 		}
 

@@ -67,14 +67,10 @@ public class TwoFactor extends Application {
 
 	private static Logger log = Logger.getLogger(TwoFactor.class.getName());
 
-	// Only a full administrator may clear someone else's two factor
-	private Authorise aAdmin = null;
+	// Only a security manager may clear someone else's two factor or set their due date
+	private Authorise aAdmin = new Authorise(null, Authorise.SECURITY);
 
 	public TwoFactor() {
-		ArrayList<String> authorisations = new ArrayList<String> ();
-		authorisations.add(Authorise.ADMIN);
-		authorisations.add(Authorise.ORG);
-		aAdmin = new Authorise(authorisations, null);
 	}
 
 	/*

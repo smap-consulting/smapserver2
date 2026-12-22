@@ -11,7 +11,7 @@ if (CONFIG.part === 'setup') {
 	if (s) {
 		result.state = { s };
 		const r = await fetch('/surveyKPI/erased?tz=UTC', { headers: H, cache: 'no-store' });
-		check('user can read erased data', r.ok, r.status === 403 ? 'needs the organisation administrator security group' : String(r.status));
+		check('user can read erased data', r.ok, r.status === 403 ? 'needs the security manager group' : String(r.status));
 	}
 }
 

@@ -63,7 +63,7 @@ public class ErasedData extends Application {
 
 	private static Logger log = Logger.getLogger(ErasedData.class.getName());
 
-	Authorise a = new Authorise(null, Authorise.ORG);
+	Authorise a = new Authorise(null, Authorise.SECURITY);
 	LogManager lm = new LogManager();
 	Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
