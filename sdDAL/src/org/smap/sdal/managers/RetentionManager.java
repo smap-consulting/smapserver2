@@ -80,7 +80,7 @@ public class RetentionManager {
 		status.heldCases = holds.threads.size();
 		status.piiQuestions = countPii(sd, groupIdent);
 
-		if(status.months > 0) {
+		if(status.months > 0 && status.caseStatus) {
 			String table = mainTable(sd, cResults, groupIdent);
 			if(table != null) {
 				Set<String> skip = new HashSet<>(holds.threads);
@@ -183,8 +183,8 @@ public class RetentionManager {
 
 		CaseManagementSettings settings = getSettings(sd, groupIdent);
 		int months = settings.getRetentionMonths();
-		if(months <= 0) {
-			return 0;
+		if(months <= 0 || !settings.hasCaseStatus()) {
+			return 0;		// Retention is for cases, a bundle without a closed status keeps its records
 		}
 		int sId = GeneralUtilityMethods.getSurveyIdFromIdentOrId(sd, groupIdent);
 		if(sId <= 0) {

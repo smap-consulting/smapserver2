@@ -31,8 +31,8 @@ public class RetentionGetTool extends AbstractMcpTool {
 
 	@Override
 	public String getDescription() {
-		return "How long a survey bundle keeps its cases after they close (or, without case statuses, after their last "
-				+ "submission), whether they are then deleted or anonymised, how many are due now and within 30 days, "
+		return "How long a survey bundle keeps its cases after they close (only a bundle with a case status question and "
+				+ "closed statuses can set one), whether they are then deleted or anonymised, how many are due now and within 30 days, "
 				+ "and the last disposal. Give months and action to see what a change would do before making it.";
 	}
 

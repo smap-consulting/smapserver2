@@ -394,6 +394,10 @@ public class CaseManager {
 				&& !CaseManagementSettings.RETAIN_ANONYMISE.equals(settings.retentionAction)) {
 			throw new ApplicationException(localisation.getString("rt_action"));
 		}
+		// Retention is for cases: the bundle needs a status question and a closed status
+		if(settings.getRetentionMonths() > 0 && !settings.hasCaseStatus()) {
+			throw new ApplicationException(localisation.getString("rt_case"));
+		}
 		
 		String sql = "update cms_setting "
 				+ "set settings = ?, "

@@ -35,10 +35,10 @@ public class RetentionSetTool extends AbstractMcpTool {
 
 	@Override
 	public String getDescription() {
-		return "Sets how many months a survey bundle keeps its cases after they close (or, without case statuses, after "
-				+ "their last submission), and whether they are then deleted or anonymised. Disposal is automatic, "
+		return "Sets how many months a survey bundle keeps its cases after they close, and whether they are then deleted or anonymised. Disposal is automatic, "
 				+ "daily, and cannot be undone; cases under legal hold are kept. Use retention_get first to see how many "
-				+ "cases a change would dispose of, and tell the user. 0 months keeps cases for ever.";
+				+ "cases a change would dispose of, and tell the user. 0 months keeps cases for ever. Only a bundle with a "
+				+ "case status question and closed statuses can keep cases for a set time.";
 	}
 
 	@Override
@@ -114,10 +114,12 @@ public class RetentionSetTool extends AbstractMcpTool {
 		StringBuilder t = new StringBuilder();
 		if(s.months <= 0) {
 			t.append("Cases are kept for ever.");
+		} else if(!s.caseStatus) {
+			t.append("A retention of ").append(s.months).append(" months is set but nothing is disposed of: the bundle "
+				+ "has no case status question and closed statuses. Set them, or set the retention to 0.");
 		} else {
 			t.append("Cases are ").append(s.action.equals(CaseManagementSettings.RETAIN_ANONYMISE) ? "anonymised" : "deleted")
-				.append(" ").append(s.months).append(" months after ")
-				.append(s.caseStatus ? "they close." : "their last submission.")
+				.append(" ").append(s.months).append(" months after they close.")
 				.append(" Due now: ").append(s.dueNow).append(", within 30 days: ").append(s.dueSoon).append(".");
 			if(s.dueNow > 0) {
 				t.append(" Cases due now are disposed of at the next daily run, which cannot be undone.");

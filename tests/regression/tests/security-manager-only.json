@@ -2,12 +2,13 @@
   "name": "security-manager-only",
   "group": "api",
   "kind": "api",
-  "description": "Security settings are for security managers (27.01): an administrator who is an organisation administrator but not a security manager is refused, and a security manager allowed, the audit of erased data, the list of legal holds, changing a bundle's retention, clearing another user's two factor or setting their due date, and turning redactions on or off.  Administrators and analysts can still see the retention and whether the survey is held.  The administrator in ~/.netrc must be an organisation administrator and security manager.  The organisation's redaction setting and the survey's retention are put back; the three users it makes each run are deleted.  Keeps its survey.",
+  "description": "Security settings are for security managers (27.01): an administrator who is an organisation administrator but not a security manager is refused, and a security manager allowed, the audit of erased data, the list of legal holds, changing a bundle's retention, clearing another user's two factor or setting their due date, and turning redactions on or off.  Retention is refused for a bundle without a case status.  Administrators and analysts can still see the retention and whether the survey is held.  The administrator in ~/.netrc must be an organisation administrator and security manager.  The organisation's redaction setting and the survey's retention are put back; the three users it makes each run are deleted.  Keeps its survey.",
   "survey": {
     "name": "Security manager test",
     "project": "A project",
     "questions": [
-      { "name": "smo_note", "type": "string", "label": "Note" }
+      { "name": "smo_note", "type": "string", "label": "Note" },
+      { "name": "smo_status", "type": "string", "label": "Status" }
     ]
   },
   "harness": "security-manager-only.py",

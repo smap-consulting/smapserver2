@@ -38,10 +38,12 @@ def other(c):
 	return c.json('GET', '/surveyKPI/organisationList/other')
 
 
-def set_retention(c, months):
-	"""Saves the bundle's case settings with a retention of months, deleting after it"""
-	return c.call('POST', '/surveyKPI/cases/settings/' + urllib.parse.quote(IDENT),
-			data={'settings': json.dumps({'retentionMonths': months, 'retentionAction': 'delete'})})
+def set_retention(c, months, cases=True):
+	"""Saves the bundle's case settings with a retention of months, deleting after it, as a bundle of cases or not"""
+	settings = {'retentionMonths': months, 'retentionAction': 'delete'}
+	if cases:
+		settings.update({'statusQuestion': 'smo_status', 'closedStatuses': ['closed'], 'finalStatus': 'closed'})
+	return c.call('POST', '/surveyKPI/cases/settings/' + urllib.parse.quote(IDENT), data={'settings': json.dumps(settings)})
 
 
 def retention_months(c):
@@ -100,6 +102,10 @@ try:
 		after = retention_months(s)[1] or 0
 		line(code != 200 and after == monthsBefore, who + ' cannot change the retention',
 				'HTTP %d %s, months %s' % (code, body[:100], after))
+	code, body = set_retention(s, new, cases=False)
+	after = retention_months(s)[1] or 0
+	line(code != 200 and after == monthsBefore, 'retention refused for a bundle without a case status',
+			'HTTP %d %s, months %s' % (code, body[:100], after))
 	code, body = set_retention(s, new)
 	after = retention_months(s)[1] or 0
 	line(code == 200 and after == new, 'security manager changes the retention', 'HTTP %d %s, months %s' % (code, body[:100], after))
