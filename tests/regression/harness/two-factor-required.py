@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Required two factor authentication (27.01).  Run from the shell.  The administrator's credentials come
-from ~/.netrc (machine <host> login <user> password <password>), read by curl.
+from ~/.netrc (machine <host> login <user> password <password>).  Logs on with the form, as /surveyKPI
+needs a form logon session.
 
   python3 two-factor-required.py <server> '{}'
 
@@ -11,7 +12,7 @@ organisation with random passwords that are never printed, moves them to the tes
 checks as them, moves them back and deletes them.  Turns the test organisation's setting on and off;
 never changes the server setting.  Prints one PASS/FAIL line per check and exits 1 on any failure.
 """
-import base64, hashlib, hmac, json, secrets, struct, subprocess, sys, time, urllib.parse
+import base64, hashlib, hmac, json, netrc, os, secrets, struct, subprocess, sys, tempfile, time, urllib.parse
 from datetime import datetime, timezone
 
 SERVER = sys.argv[1].rstrip('/')
@@ -30,45 +31,73 @@ def line(ok, check, detail=''):
 	print(('PASS ' if ok else 'FAIL ') + check + (' - ' + detail if detail else ''))
 
 
+def admin_credentials():
+	"""The administrator's login from ~/.netrc, kept in memory only"""
+	host = urllib.parse.urlparse(SERVER).hostname
+	auth = netrc.netrc().authenticators(host)
+	if not auth:
+		raise Exception('no ~/.netrc entry for ' + host)
+	return auth[0], auth[2]
+
+
 class Client:
-	"""A user's curl session.  Test users' passwords go to curl on stdin, never on the command line."""
+	"""
+	A user's form logon session.  Passwords and session cookies go to curl in a private config file
+	that is deleted after each call, never on the command line or in the output.
+	"""
 
 	def __init__(self, ident=None, password=None):
 		self.ident = ident
 		self.password = password
-		self.cookie = None
+		self.cookie = None			# smap_2fa step up cookie
+		self.session = None			# Apache form logon session cookie
+
+	def run(self, method, path, config, stdin=None):
+		fd, cfg = tempfile.mkstemp(prefix='tfr', text=True)		# mode 600
+		try:
+			with os.fdopen(fd, 'w') as f:
+				f.write(config)
+			args = ['curl', '-s', '--max-time', '60', '-w', '\n%{http_code}', '-X', method,
+					'-H', 'X-Requested-With: XMLHttpRequest', '-D', '-', '-K', cfg]
+			r = subprocess.run(args + [SERVER + path], input=stdin, capture_output=True, text=True)
+		finally:
+			os.unlink(cfg)
+		out, _, code = r.stdout.rpartition('\n')
+		out = out.replace('\r\n', '\n')		# text mode keeps \r\n on some platforms only
+		head, _, body = out.partition('\n\n')
+		while body.startswith('HTTP/'):		# 100 continue, redirects
+			head, _, body = body.partition('\n\n')
+		for h in head.split('\n'):
+			for name in ('smap_2fa', 'session'):
+				if h.lower().startswith('set-cookie: ' + name + '='):
+					v = h.split('=', 1)[1].split(';', 1)[0]
+					if v and name == 'smap_2fa':
+						self.cookie = v
+					elif v:
+						self.session = v
+		return int(code or 0), body
+
+	def login(self):
+		if not self.ident:
+			self.ident, self.password = admin_credentials()
+		body = urllib.parse.urlencode({'httpd_username': self.ident, 'httpd_password': self.password})
+		code, _ = self.run('POST', '/authenticate/login.txt', 'data = "%s"\n' % body)
+		if code != 200 or not self.session:
+			raise Exception('logon failed for %s: HTTP %d' % (self.ident, code))
 
 	def call(self, method, path, data=None, raw=None):
-		args = ['curl', '-s', '--max-time', '60', '-w', '\n%{http_code}', '-X', method,
-				'-H', 'X-Requested-With: XMLHttpRequest', '-D', '-']
+		if not self.session:
+			self.login()
+		cookies = 'session=' + self.session + ('; smap_2fa=' + self.cookie if self.cookie else '')
+		config = 'header = "Cookie: %s"\n' % cookies
 		stdin = None
-		if self.ident:
-			args += ['-K', '-']
-			stdin = 'user = "%s:%s"\n' % (self.ident, self.password)
-		else:
-			args += ['--netrc']
-		if self.cookie:
-			args += ['-b', 'smap_2fa=' + self.cookie]
 		if data is not None:
-			args += ['-H', 'Content-Type: application/x-www-form-urlencoded',
-					'--data-binary', urllib.parse.urlencode(data)]
+			config += 'header = "Content-Type: application/x-www-form-urlencoded"\n'
+			config += 'data-binary = "%s"\n' % urllib.parse.urlencode(data)
 		elif raw is not None:
-			args += ['-H', 'Content-Type: application/x-www-form-urlencoded', '--data-binary', '@-']
-			stdin = (stdin or '')
-			if self.ident:
-				raise Exception('raw body only for the administrator')
+			config += 'header = "Content-Type: application/x-www-form-urlencoded"\ndata-binary = "@-"\n'
 			stdin = raw
-		r = subprocess.run(args + [SERVER + path], input=stdin, capture_output=True, text=True)
-		out, _, code = r.stdout.rpartition('\n')
-		head, _, body = out.partition('\r\n\r\n')
-		while body.startswith('HTTP/'):		# 100 continue
-			head, _, body = body.partition('\r\n\r\n')
-		for h in head.split('\r\n'):
-			if h.lower().startswith('set-cookie: smap_2fa='):
-				v = h.split('=', 1)[1].split(';', 1)[0]
-				if v:
-					self.cookie = v
-		return int(code or 0), body
+		return self.run(method, path, config, stdin)
 
 	def json(self, method, path, data=None, raw=None):
 		code, body = self.call(method, path, data, raw)
@@ -147,7 +176,7 @@ try:
 	days = (datetime.fromisoformat(due.replace('Z', '+00:00')) - datetime.now(timezone.utc)).total_seconds() / 86400 if due else None
 	line(u.get('twoFactorEnrolRequired') is True and days is not None and abs(days - grace) < 0.1,
 			'analyst required, due in grace period', 'due %s, %s days, grace %s' % (due, days and round(days, 2), grace))
-	code, _ = a.call('GET', '/surveyKPI/projectList')
+	code, _ = a.call('GET', '/surveyKPI/myProjectList')
 	line(code == 200, 'analyst console works before the due date', 'HTTP %d' % code)
 
 	# 4. Enumerator: not required
@@ -160,7 +189,7 @@ try:
 	code, _ = s.call('POST', '/surveyKPI/twofactor/user/%s/due' % e.ident, data={'days': 3})
 	line(code == 400, 'due date refused for a user who is not required', 'HTTP %d' % code)
 	s.json('POST', '/surveyKPI/twofactor/user/%s/due' % a.ident, data={'days': 0})
-	code, body = a.call('GET', '/surveyKPI/projectList')
+	code, body = a.call('GET', '/surveyKPI/myProjectList')
 	line(code == 403 and '"enrolRequired": true' in body, 'analyst refused once due', 'HTTP %d %s' % (code, body[:120]))
 	code, _ = a.call('GET', '/surveyKPI/user')
 	line(code == 200, 'analyst can still load their user details', 'HTTP %d' % code)
@@ -173,10 +202,10 @@ try:
 	step = int(time.time() // 30)
 	code, body = a.call('POST', '/surveyKPI/twofactor/confirm', data={'code': totp(secret, step)})
 	line(code == 200 and a.cookie, 'analyst enrols', 'HTTP %d %s' % (code, body[:120]))
-	code, _ = a.call('GET', '/surveyKPI/projectList')
+	code, _ = a.call('GET', '/surveyKPI/myProjectList')
 	line(code == 200, 'analyst console works after enrolling', 'HTTP %d' % code)
 	cookie, a.cookie = a.cookie, None
-	code, body = a.call('GET', '/surveyKPI/projectList')
+	code, body = a.call('GET', '/surveyKPI/myProjectList')
 	line(code == 403 and '"enrolRequired"' not in body, 'code asked for without the cookie', 'HTTP %d %s' % (code, body[:120]))
 	a.cookie = cookie
 	u = a.json('GET', '/surveyKPI/user')
