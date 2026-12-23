@@ -208,25 +208,53 @@ if [ "$DBHOST" = "127.0.0.1" ]; then
     fi
 fi
 
+# Apply an upgrade SQL file to a database: apply_sql <file> <database>
+#
+# ALTER TABLE has to wait for queries already running on the table, and while it waits every new
+# query on that table queues behind it.  On a busy server one long report on upload_event held up
+# an ALTER for minutes, and with it every logon and submission.  So:
+#   - changes already made are skipped without locking the table (sql_skip_done.awk)
+#   - a statement gives up after waiting 5 seconds for a lock, instead of blocking the server
+#   - if any statement gave up, the file is applied again after a pause; the files can be applied
+#     any number of times
+apply_sql() {
+	tries=1
+	while :
+	do
+		out=`{ echo "set lock_timeout = '5s';"; awk -f ./sql_skip_done.awk $1; } | sudo -i -u postgres $PSQL -q -d $2 2>&1`
+		echo "$out" | grep -v "inline_code_block"
+		if ! echo "$out" | grep -q "lock timeout"; then
+			break
+		fi
+		if [ $tries -ge 10 ]; then
+			echo "Tables were still busy after $tries attempts to apply $1: run patchdb.sh again when the server is quieter"
+			break
+		fi
+		echo "Some tables were busy, applying $1 again in 30 seconds"
+		tries=`expr $tries + 1`
+		sleep 30
+	done
+}
+
 # Apply database patches
 
 if [ $version -lt "1908" ]
 then
 echo "applying pre 1909 patches to survey_definitions"
-cat ./sd_pre_1908.sql | sudo -i -u postgres $PSQL -q -d survey_definitions 2>&1 | grep -v "already exists" | grep -v "duplicate key" | grep -vi "addgeometrycolumn" | grep -v "implicit index" | grep -v "skipping" | grep -v "is duplicated" | grep -v "create unique index" | grep -v CONTEXT
+apply_sql ./sd_pre_1908.sql survey_definitions | grep -v "already exists" | grep -v "duplicate key" | grep -vi "addgeometrycolumn" | grep -v "implicit index" | grep -v "skipping" | grep -v "is duplicated" | grep -v "create unique index" | grep -v CONTEXT
 fi
 
 if [ $version -lt "2306" ]
 then
 echo "applying pre 2306 patches to survey_definitions"
-cat ./sd_pre_2306.sql | sudo -i -u postgres $PSQL -q -d survey_definitions 2>&1 | grep -v "already exists" | grep -v "duplicate key" | grep -vi "addgeometrycolumn" | grep -v "implicit index" | grep -v "skipping" | grep -v "is duplicated" | grep -v "create unique index" | grep -v CONTEXT
+apply_sql ./sd_pre_2306.sql survey_definitions | grep -v "already exists" | grep -v "duplicate key" | grep -vi "addgeometrycolumn" | grep -v "implicit index" | grep -v "skipping" | grep -v "is duplicated" | grep -v "create unique index" | grep -v CONTEXT
 fi
 
 echo "applying new patches to survey_definitions"
-cat ./sd.sql | sudo -i -u postgres $PSQL -q -d survey_definitions 2>&1 | grep -v "already exists" | grep -v "duplicate key" | grep -vi "addgeometrycolumn" | grep -v "implicit index" | grep -v "skipping" | grep -v "is duplicated" | grep -v "create unique index" | grep -v CONTEXT | grep -v "does not exist"
+apply_sql ./sd.sql survey_definitions | grep -v "already exists" | grep -v "duplicate key" | grep -vi "addgeometrycolumn" | grep -v "implicit index" | grep -v "skipping" | grep -v "is duplicated" | grep -v "create unique index" | grep -v CONTEXT | grep -v "does not exist"
 
 echo "applying patches to results"
-cat ./results.sql | sudo -i -u postgres $PSQL -q -d results 2>&1 | grep -v "already exists"
+apply_sql ./results.sql results | grep -v "already exists"
 
 # Map regions from before 26.11 have no survey bundle and can no longer be used or deleted.  Their
 # tables are in the results database, so they are dropped here, where both databases can be reached.
