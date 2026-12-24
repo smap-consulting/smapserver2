@@ -2,6 +2,8 @@ package org.smap.sdal.Utilities;
 
 import java.util.Arrays;
 import java.util.ResourceBundle;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.owasp.html.CssSchema;
 import org.owasp.html.HtmlPolicyBuilder;
@@ -53,6 +55,7 @@ public class HtmlSanitise {
             .allowAttributes("colspan", "rowspan", "width").onElements("td", "th")
             .allowAttributes("align").onElements("p", "div", "td", "th", "table")
             .allowStandardUrlProtocols()
+            .allowUrlProtocols("tel", "sms", "whatsapp")		// Phone, text and WhatsApp links, none can run script
             .allowCommonBlockElements()
             .allowCommonInlineFormattingElements()
             .allowStyling(CssSchema.union(CssSchema.DEFAULT, CssSchema.withProperties(Arrays.asList("display"))))
@@ -73,7 +76,43 @@ public class HtmlSanitise {
 		if(in == null) {
 			return null;
 		}
-		return emailPolicy.sanitize(in);
+		return readable(emailPolicy.sanitize(in));
+	}
+
+	/*
+	 * The sanitiser writes characters such as @, + and = as numeric references, "&#64;", which a
+	 * mail client shows as the character but which programs that read the email's html do not
+	 * expect.  None of them is needed in the sanitised result, so they are put back.  The markup
+	 * is unchanged: &amp; &lt; and &gt; stay, and in the sanitised result every < and > in text and
+	 * attribute values is escaped, so each <...> is a tag.  Attribute values are always in double
+	 * quotes, so " and ` are put back only in text, where they cannot end a value.
+	 */
+	private static final Pattern TAG = Pattern.compile("<[^>]*>");
+
+	static String readable(String html) {
+		StringBuilder out = new StringBuilder(html.length());
+		Matcher m = TAG.matcher(html);
+		int last = 0;
+		while(m.find()) {
+			out.append(readableText(html.substring(last, m.start())));
+			out.append(readableAttributes(m.group()));
+			last = m.end();
+		}
+		out.append(readableText(html.substring(last)));
+		return out.toString();
+	}
+
+	private static String readableAttributes(String s) {
+		return s.replace("&#64;", "@")
+				.replace("&#43;", "+")
+				.replace("&#61;", "=")
+				.replace("&#39;", "'");
+	}
+
+	private static String readableText(String s) {
+		return readableAttributes(s)
+				.replace("&#34;", "\"")
+				.replace("&#96;", "`");
 	}
 
 	/*
