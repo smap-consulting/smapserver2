@@ -1460,3 +1460,15 @@ alter table server add column if not exists two_factor_required boolean default 
 alter table server add column if not exists two_factor_grace_days integer default 14;
 alter table organisation add column if not exists two_factor_required boolean default false;
 alter table users add column if not exists two_factor_due timestamp with time zone;
+
+-- FieldTask refresh log API: "where o_id = ? order by id desc limit n" reads only the n rows it
+-- returns instead of sorting the organisation's whole log.  Built concurrently as phones add to
+-- the table all the time.  A build that gave up, for example on patchdb's lock timeout, leaves an
+-- invalid index that "if not exists" would keep, so that is dropped first and built again.
+do $$ begin
+	if exists (select 1 from pg_index i join pg_class c on c.oid = i.indexrelid
+			where c.relname = 'idx_refresh_log_org' and not i.indisvalid) then
+		drop index idx_refresh_log_org;
+	end if;
+end $$;
+create index concurrently if not exists idx_refresh_log_org on last_refresh_log (o_id, id desc);

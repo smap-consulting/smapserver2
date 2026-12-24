@@ -214,14 +214,15 @@ fi
 # query on that table queues behind it.  On a busy server one long report on upload_event held up
 # an ALTER for minutes, and with it every logon and submission.  So:
 #   - changes already made are skipped without locking the table (sql_skip_done.awk)
-#   - a statement gives up after waiting 5 seconds for a lock, instead of blocking the server
+#   - a statement gives up after waiting 5 seconds for a lock, instead of blocking the server, except
+#     concurrent index builds and drops, which do not block other queries while they wait
 #   - if any statement gave up, the file is applied again after a pause; the files can be applied
 #     any number of times
 apply_sql() {
 	tries=1
 	while :
 	do
-		out=`{ echo "set lock_timeout = '5s';"; awk -f ./sql_skip_done.awk $1; } | sudo -i -u postgres $PSQL -q -d $2 2>&1`
+		out=`{ echo "set lock_timeout = '5s';"; awk -v lock_timeout=5s -f ./sql_skip_done.awk $1; } | sudo -i -u postgres $PSQL -q -d $2 2>&1`
 		echo "$out" | grep -v "inline_code_block"
 		if ! echo "$out" | grep -q "lock timeout"; then
 			break

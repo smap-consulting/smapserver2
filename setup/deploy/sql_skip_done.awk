@@ -7,6 +7,11 @@
 #   alter table T owner to O;
 # is wrapped in a check of the catalogue, which takes no lock on T, and runs only when needed.
 # Every other line is passed through unchanged.
+#
+# Concurrent index builds and drops run with no lock timeout (-v lock_timeout=5s gives the value to
+# return to afterwards).  They do not block other queries while they wait, so the timeout gains
+# nothing, and a concurrent build that gives up leaves an invalid index that "if not exists" then
+# keeps for ever.
 
 function lc_ident(s) {
 	return (s ~ /^[a-z_][a-z0-9_.]*$/)
@@ -21,6 +26,26 @@ function lc_ident(s) {
 	}
 	sub(/^[ \t]+/, "", stmt)
 	sub(/[ \t]+$/, "", stmt)
+
+	# Inside a concurrent index statement that runs over several lines
+	if (in_concurrent) {
+		print line
+		if (stmt ~ /;$/) {
+			print "set lock_timeout = '" lock_timeout "';"
+			in_concurrent = 0
+		}
+		next
+	}
+	if (lock_timeout != "" && tolower(stmt) ~ /^(create (unique )?|drop )index concurrently /) {
+		print "set lock_timeout = 0;"
+		print line
+		if (stmt ~ /;$/) {
+			print "set lock_timeout = '" lock_timeout "';"
+		} else {
+			in_concurrent = 1
+		}
+		next
+	}
 
 	# A complete single statement, with no quoted text that could hold "--" or ";", and no
 	# dollar quote that would clash with the one used below
