@@ -46,7 +46,7 @@
 		<dependency>
 			<groupId>org.apache.tomcat</groupId>
 			<artifactId>tomcat-catalina</artifactId>
-			<version>10.1.61</version>
+			<version>10.1.62</version>
 			<scope>provided</scope>
 		</dependency>
 
