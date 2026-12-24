@@ -1,0 +1,15 @@
+{
+  "name": "api-limits",
+  "group": "api",
+  "kind": "api",
+  "description": "Limits on API calls that read a lot (27.01): the FieldTask refresh log, audit data and log return 10,000 records with no limit, at most 50,000, the newest first and the same records for limit 0 or below; start reads older records.  The CSV data API returns every record, or the number asked for (it now reads in batches).  Audit data is checked for a valid FeatureCollection only, as the test records have no timing data.  Submits records until its survey has 3 (kept).",
+  "survey": {
+    "name": "API limits test",
+    "project": "A project",
+    "questions": [
+      { "name": "al_note", "type": "string", "label": "Note" }
+    ]
+  },
+  "harness": "api-limits.py",
+  "config": { "wait": 180 }
+}

@@ -38,6 +38,10 @@ along with SMAP.  If not, see <http://www.gnu.org/licenses/>.
  * Manage the log table
  */
 public class LogManager {
+
+	private static final int LOG_DEFAULT_LIMIT = 10000;	// Log entries returned when no limit is given
+	private static final int LOG_MAX_LIMIT = 50000;		// Most log entries returned in one request
+
 	
 	private static Logger log =
 			 Logger.getLogger(LogManager.class.getName());
@@ -456,6 +460,13 @@ public class LogManager {
 		// Never pass the request values into the sql
 		dirn = "asc".equalsIgnoreCase(dirn) ? "asc" : "desc";
 		String sortColumn = getLogSortColumn(sort);
+
+		// The limit is in the query, a limit applied while reading would still have the driver read every row
+		if(length <= 0) {
+			length = LOG_DEFAULT_LIMIT;
+		} else if(length > LOG_MAX_LIMIT) {
+			length = LOG_MAX_LIMIT;
+		}
 		
 		try {
 
@@ -477,12 +488,13 @@ public class LogManager {
 				sql.append("and l.o_id = ? ");
 			}
 			
-			sql.append("order by ").append(sortColumn).append(" ").append(dirn);
+			sql.append("order by ").append(sortColumn).append(" ").append(dirn).append(" limit ?");
 			
 			pstmt = sd.prepareStatement(sql.toString());
 			int paramCount = 1;
 			pstmt.setInt(paramCount++, start);	
 			pstmt.setInt(paramCount++, oId);
+			pstmt.setInt(paramCount++, length);
 			
 			log.fine("Get data: " + pstmt.toString());
 			rs = pstmt.executeQuery();

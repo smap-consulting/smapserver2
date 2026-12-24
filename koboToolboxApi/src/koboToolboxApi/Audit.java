@@ -76,8 +76,18 @@ public class Audit extends Application {
 
 	LogManager lm = new LogManager();		// Application log
 
-	private static final int REFRESH_LOG_DEFAULT_LIMIT = 10000;	// Refresh log records returned when no limit is given
-	private static final int REFRESH_LOG_MAX_LIMIT = 50000;		// Most refresh log records returned in one call
+	private static final int DEFAULT_LIMIT = 10000;	// Records returned when no limit is given
+	private static final int MAX_LIMIT = 50000;		// Most records returned in one call
+
+	/*
+	 * The limit to apply to a request
+	 */
+	static int apiLimit(int limit) {
+		if(limit <= 0) {
+			return DEFAULT_LIMIT;
+		}
+		return Math.min(limit, MAX_LIMIT);
+	}
 
 	public Audit() {
 		ArrayList<String> authorisations = new ArrayList<String> ();	
@@ -184,7 +194,10 @@ public class Audit extends Application {
 			String include_bad,		// yes | only | none Include records marked as bad
 			String merge, 			// If set to yes then do not put choices from select multiple questions in separate objects
 			String tz				// Timezone
-			) throws ApplicationException, Exception { 
+			) throws ApplicationException, Exception {
+
+		// Every call is limited, older records are read with start
+		limit = apiLimit(limit);
 
 		String connectionString = "koboToolboxApi - get data records";
 		
@@ -393,6 +406,8 @@ public class Audit extends Application {
 				 * Get the data record by record so it can be streamed
 				 */
 				if(rs != null) try {rs.close(); rs = null;} catch(Exception e) {}
+				cResults.setAutoCommit(false);		// read the results in batches, not all at once
+				pstmt.setFetchSize(100);
 				rs = pstmt.executeQuery();
 				ArrayList<JSONObject> auditRecords = new ArrayList<JSONObject>();
 				int index = 0;
@@ -445,6 +460,7 @@ public class Audit extends Application {
 			try {if (pstmtGetForm != null) {pstmtGetForm.close();	}} catch (SQLException e) {	}
 			try {if (pstmtGetManagedId != null) {pstmtGetManagedId.close();	}} catch (SQLException e) {	}
 
+			try {cResults.setAutoCommit(true);} catch (Exception e) {}
 			ResultsDataSource.closeConnection(connectionString, cResults);			
 			SDDataSource.closeConnection(connectionString, sd);
 		}
@@ -561,11 +577,7 @@ public class Audit extends Application {
 
 		// Every call is limited, the whole log of an organisation is too large to return at once.
 		// Older records are read with start, the id of the last record returned
-		if(limit <= 0) {
-			limit = REFRESH_LOG_DEFAULT_LIMIT;
-		} else if(limit > REFRESH_LOG_MAX_LIMIT) {
-			limit = REFRESH_LOG_MAX_LIMIT;
-		}
+		limit = apiLimit(limit);
 
 		StringBuffer sql = new StringBuffer("select id, user_ident, "
 				+ "to_char(timezone(?, refresh_time), 'YYYY-MM-DD HH24:MI:SS') as refresh_time, "

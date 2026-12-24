@@ -516,7 +516,7 @@ public class DataEntryPoints {
 					Type auditItemType = new TypeToken<HashMap<String, AuditItem>>() {}.getType();
 					Gson gson=  new GsonBuilder().disableHtmlEscaping().setDateFormat("yyyy-MM-dd").create();
 	
-					sd.setAutoCommit(false);		// page the results to reduce memory usage
+					cResults.setAutoCommit(false);		// page the results to reduce memory usage, on the connection the query runs on
 					pstmt.setFetchSize(100);	
 					
 					rs = pstmt.executeQuery();
@@ -611,7 +611,7 @@ public class DataEntryPoints {
 	
 					}
 					
-					sd.setAutoCommit(true);		// page the results to reduce memory
+					cResults.setAutoCommit(true);		// page the results to reduce memory
 	
 				} else {
 					outWriter.print(localisation.getString("msg_no_data"));
@@ -620,7 +620,7 @@ public class DataEntryPoints {
 
 		} catch(ApplicationException ae) {
 			
-			try {sd.setAutoCommit(true);} catch(Exception ex) {};
+			try {cResults.setAutoCommit(true);} catch(Exception ex) {};
 			response.setContentType("text/plain");
 			response.setStatus(429);
 			response.getWriter().append(ae.getMessage());
@@ -628,7 +628,7 @@ public class DataEntryPoints {
 			log.info(ae.getMessage());
 			
 		} catch (Exception e) {
-			try {sd.setAutoCommit(true);} catch(Exception ex) {};
+			try {cResults.setAutoCommit(true);} catch(Exception ex) {};
 			log.log(Level.SEVERE, "Exception", e);
 			if (outWriter != null) {
 				outWriter.print(e.getMessage());
@@ -646,6 +646,7 @@ public class DataEntryPoints {
 			try {if (pstmtGetForm != null) {	pstmtGetForm.close();}} catch (SQLException e) {}
 			try {if (pstmtGetManagedId != null) {pstmtGetManagedId.close();}} catch (SQLException e) {}
 
+			try {cResults.setAutoCommit(true);} catch (Exception e) {}		// Reading in batches needs it off
 			ResultsDataSource.closeConnection(connectionString, cResults);
 			SDDataSource.closeConnection(connectionString, sd);
 		}
