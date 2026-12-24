@@ -76,6 +76,9 @@ public class Audit extends Application {
 
 	LogManager lm = new LogManager();		// Application log
 
+	private static final int REFRESH_LOG_DEFAULT_LIMIT = 10000;	// Refresh log records returned when no limit is given
+	private static final int REFRESH_LOG_MAX_LIMIT = 50000;		// Most refresh log records returned in one call
+
 	public Audit() {
 		ArrayList<String> authorisations = new ArrayList<String> ();	
 		authorisations.add(Authorise.ANALYST);
@@ -556,6 +559,14 @@ public class Audit extends Application {
 
 		// End Authorisation
 
+		// Every call is limited, the whole log of an organisation is too large to return at once.
+		// Older records are read with start, the id of the last record returned
+		if(limit <= 0) {
+			limit = REFRESH_LOG_DEFAULT_LIMIT;
+		} else if(limit > REFRESH_LOG_MAX_LIMIT) {
+			limit = REFRESH_LOG_MAX_LIMIT;
+		}
+
 		StringBuffer sql = new StringBuffer("select id, user_ident, "
 				+ "to_char(timezone(?, refresh_time), 'YYYY-MM-DD HH24:MI:SS') as refresh_time, "
 				+ "to_char(timezone(?, device_time), 'YYYY-MM-DD HH24:MI:SS') as device_time,  "
@@ -576,10 +587,7 @@ public class Audit extends Application {
 		if(start > 0) {
 			sql.append(" and id <= ?");
 		}
-		sql.append(" order by id desc");
-		if(limit > 0) {
-			sql.append(" limit ?");
-		}
+		sql.append(" order by id desc limit ?");
 		PreparedStatement pstmt = null;
 		
 		tz = (tz == null) ? "UTC" : tz;
@@ -615,9 +623,7 @@ public class Audit extends Application {
 			if(start > 0) {
 				pstmt.setInt(idx++, start);	
 			}
-			if(limit > 0) {
-				pstmt.setInt(idx++, limit);	
-			}
+			pstmt.setInt(idx++, limit);
 		
 			if(isGeoJson) {
 				outWriter.print("{\"type\":\"FeatureCollection\",");		// type
