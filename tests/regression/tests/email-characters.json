@@ -1,0 +1,15 @@
+{
+  "name": "email-characters",
+  "group": "api",
+  "kind": "api",
+  "description": "Characters and links in notification emails (26.12.08).  Emails kept @ + = and quotes readable in the html rather than as references such as &#64;, and phone, text message and WhatsApp links work; javascript links and event attributes are still removed.  Adds an email notification sent to the address of the administrator in ~/.netrc, submits a record, checks the server sent the email and deletes the notification.  Needs a person: the test prints CHECK lines for what to look for in the email, including its source.  Keeps the survey and the record each run adds.",
+  "survey": {
+    "name": "Email characters test",
+    "project": "A project",
+    "questions": [
+      { "name": "ec_note", "type": "string", "label": "Note" }
+    ]
+  },
+  "harness": "email-characters.py",
+  "config": { "wait": 180 }
+}
